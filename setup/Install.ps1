@@ -2,8 +2,8 @@
 <#
   PCL2 时间统计主页 · 安装器
   ------------------------------------------------------------------
-  第一次安装时跑一次：检测 Java / 游戏目录 / PCL 目录，让人确认或改，
-  然后把配置写进 config.ini。之后 refresh.vbs 直接读配置，不再重复检测。
+  第一次安装时跑一次，打开四步向导：找到 PCL2（必须）→ 选游戏目录 → 安装选项 → 自动安装，
+  把配置写进 config.ini。之后 refresh.vbs 直接读配置，不再重复检测。
 
   命令行：
     powershell -ExecutionPolicy Bypass -File Install.ps1            图形界面
@@ -485,6 +485,7 @@ function Invoke-Install([string]$java, [string[]]$games, [string[]]$pcls, [strin
 
     $games = @($games | Where-Object { $_ })
     $pcls = @($pcls | Where-Object { $_ })
+    if ($pcls.Count -eq 0) { return '没有指定 PCL 目录：本工具必须配合 PCL2 使用，请先找到 PCL 文件夹' }
     if ($games.Count -eq 0) { return '没有指定游戏目录' }
 
     foreach ($game in $games) {
@@ -640,7 +641,7 @@ function Show-Check {
     foreach ($j in $javaList) { Write-Host ('  v' + $j.Major + '  ' + $j.Path + '   [' + $j.Source + ']') }
 
     Write-Host '=== PCL ==='
-    if ($pclDirs.Count -eq 0) { Write-Host '  （没找到）' }
+    if ($pclDirs.Count -eq 0) { Write-Host '  （没找到：本工具必须配合 PCL2 使用）' }
     foreach ($p in $pclDirs) { Write-Host ('  ' + $p.Dir + '   exe=' + $p.Exe + '   [' + $p.Source + ']') }
 
     Write-Host '=== 游戏目录 ==='
@@ -648,443 +649,654 @@ function Show-Check {
     foreach ($g in $gameDirs) { Write-Host ('  ' + $g + '   ' + (Get-InstCount $g) + ' 个实例') }
 }
 
-# ---------------- 图形界面 ----------------
+# ---------------- 图形界面（向导） ----------------
 
 function Show-Ui {
     Add-Type -AssemblyName System.Windows.Forms
     Add-Type -AssemblyName System.Drawing
     [System.Windows.Forms.Application]::EnableVisualStyles()
 
-    $form = New-Object System.Windows.Forms.Form
-    $form.Text = 'PCL2 时间统计主页 · 安装'
-    $form.ClientSize = New-Object System.Drawing.Size(724, 830)
-    $form.StartPosition = 'CenterScreen'
-    $form.FormBorderStyle = 'FixedDialog'
-    $form.MaximizeBox = $false
-    $form.Font = New-Object System.Drawing.Font('Microsoft YaHei UI', 9)
+    $C = @{
+        Primary     = [System.Drawing.Color]::FromArgb(37, 99, 235)
+        PrimaryDark = [System.Drawing.Color]::FromArgb(29, 78, 216)
+        Text        = [System.Drawing.Color]::FromArgb(17, 24, 39)
+        Sub         = [System.Drawing.Color]::FromArgb(75, 85, 99)
+        Muted       = [System.Drawing.Color]::FromArgb(107, 114, 128)
+        Line        = [System.Drawing.Color]::FromArgb(229, 231, 235)
+        Ok          = [System.Drawing.Color]::FromArgb(5, 150, 105)
+        Err         = [System.Drawing.Color]::FromArgb(220, 38, 38)
+        Chip        = [System.Drawing.Color]::FromArgb(243, 244, 246)
+        ChipHover   = [System.Drawing.Color]::FromArgb(229, 231, 235)
+    }
+    $fontName = 'Microsoft YaHei UI'
+    $f9 = New-Object System.Drawing.Font($fontName, 9)
+    $f10 = New-Object System.Drawing.Font($fontName, 10)
+    $f16b = New-Object System.Drawing.Font($fontName, 16, [System.Drawing.FontStyle]::Bold)
 
-    $title = New-Object System.Windows.Forms.Label
-    $title.Text = '装好之后，主页上就能看到总时长、每个实例、每个存档和每天的统计。'
-    $title.Location = New-Object System.Drawing.Point(16, 12)
-    $title.Size = New-Object System.Drawing.Size(694, 20)
-    $form.Controls.Add($title)
-
-    function New-Group([string]$text, [int]$y, [int]$h) {
-        $g = New-Object System.Windows.Forms.GroupBox
-        $g.Text = $text
-        $g.Location = New-Object System.Drawing.Point(14, $y)
-        $g.Size = New-Object System.Drawing.Size(696, $h)
-        $form.Controls.Add($g)
-        return $g
+    function New-Lbl([string]$text, [int]$x, [int]$y, [int]$w, [int]$h, $font, $color) {
+        $l = New-Object System.Windows.Forms.Label
+        $l.Text = $text
+        $l.Location = New-Object System.Drawing.Point($x, $y)
+        $l.Size = New-Object System.Drawing.Size($w, $h)
+        $l.Font = $font
+        $l.ForeColor = $color
+        $l.BackColor = [System.Drawing.Color]::Transparent
+        return $l
     }
 
-    $gJava = New-Group 'Java 运行时（统计程序靠它跑，17 或更高）' 38 92
-    $cbJava = New-Object System.Windows.Forms.ComboBox
-    $cbJava.Location = New-Object System.Drawing.Point(14, 26)
-    $cbJava.Size = New-Object System.Drawing.Size(470, 24)
-    $cbJava.DropDownStyle = 'DropDown'
-    $gJava.Controls.Add($cbJava)
-    $btnJava = New-Object System.Windows.Forms.Button
-    $btnJava.Text = '浏览…'
-    $btnJava.Location = New-Object System.Drawing.Point(490, 25)
-    $btnJava.Size = New-Object System.Drawing.Size(74, 26)
-    $gJava.Controls.Add($btnJava)
+    function New-Btn([string]$text, [int]$w, [int]$h, [string]$kind) {
+        $b = New-Object System.Windows.Forms.Button
+        $b.Text = $text
+        $b.Size = New-Object System.Drawing.Size($w, $h)
+        $b.FlatStyle = [System.Windows.Forms.FlatStyle]::Flat
+        $b.FlatAppearance.BorderSize = 0
+        $b.Font = $f10
+        $b.Cursor = [System.Windows.Forms.Cursors]::Hand
+        $b.UseVisualStyleBackColor = $false
+        if ($kind -eq 'primary') {
+            $b.BackColor = $C.Primary
+            $b.ForeColor = [System.Drawing.Color]::White
+            $b.FlatAppearance.MouseOverBackColor = $C.PrimaryDark
+            $b.FlatAppearance.MouseDownBackColor = $C.PrimaryDark
+        } elseif ($kind -eq 'ghost') {
+            $b.BackColor = [System.Drawing.Color]::White
+            $b.ForeColor = $C.Sub
+            $b.FlatAppearance.BorderSize = 1
+            $b.FlatAppearance.BorderColor = [System.Drawing.Color]::FromArgb(203, 213, 225)
+            $b.FlatAppearance.MouseOverBackColor = [System.Drawing.Color]::FromArgb(241, 245, 249)
+        } else {
+            $b.BackColor = $C.Chip
+            $b.ForeColor = $C.Sub
+            $b.FlatAppearance.MouseOverBackColor = $C.ChipHover
+        }
+        return $b
+    }
 
-    $btnJavaDl = New-Object System.Windows.Forms.Button
-    $btnJavaDl.Text = '下载 Java 21'
-    $btnJavaDl.Location = New-Object System.Drawing.Point(570, 25)
-    $btnJavaDl.Size = New-Object System.Drawing.Size(112, 26)
-    $gJava.Controls.Add($btnJavaDl)
-    $tipDl = New-Object System.Windows.Forms.ToolTip
-    $tipDl.SetToolTip($btnJavaDl, '打开 Adoptium 的 Java 21 LTS 下载页')
-    $lblJava = New-Object System.Windows.Forms.Label
-    $lblJava.Location = New-Object System.Drawing.Point(16, 58)
-    $lblJava.Size = New-Object System.Drawing.Size(660, 22)
-    $lblJava.ForeColor = [System.Drawing.Color]::DimGray
-    $gJava.Controls.Add($lblJava)
+    # ---------- 窗口 ----------
+    $form = New-Object System.Windows.Forms.Form
+    $form.Text = 'PCL2 时间统计主页 · 安装向导'
+    $form.ClientSize = New-Object System.Drawing.Size(760, 540)
+    $form.StartPosition = 'CenterScreen'
+    $form.FormBorderStyle = 'FixedSingle'
+    $form.MaximizeBox = $false
+    $form.BackColor = [System.Drawing.Color]::White
+    $form.Font = $f10
 
-    $gGame = New-Group 'Minecraft 游戏目录（.minecraft 那一层，可以放多个；不要求装 PCL）' 134 150
-    $lstGame = New-Object System.Windows.Forms.CheckedListBox
-    $lstGame.Location = New-Object System.Drawing.Point(14, 20)
-    $lstGame.Size = New-Object System.Drawing.Size(566, 100)
-    $lstGame.CheckOnClick = $true
-    $lstGame.HorizontalScrollbar = $true
-    $gGame.Controls.Add($lstGame)
-    $btnGameAdd = New-Object System.Windows.Forms.Button
-    $btnGameAdd.Text = '添加…'
-    $btnGameAdd.Location = New-Object System.Drawing.Point(590, 18)
-    $btnGameAdd.Size = New-Object System.Drawing.Size(90, 26)
-    $gGame.Controls.Add($btnGameAdd)
-    $btnGameDel = New-Object System.Windows.Forms.Button
-    $btnGameDel.Text = '删除'
-    $btnGameDel.Location = New-Object System.Drawing.Point(590, 48)
-    $btnGameDel.Size = New-Object System.Drawing.Size(90, 26)
-    $gGame.Controls.Add($btnGameDel)
-    $lblGame = New-Object System.Windows.Forms.Label
-    $lblGame.Location = New-Object System.Drawing.Point(16, 124)
-    $lblGame.Size = New-Object System.Drawing.Size(660, 20)
-    $lblGame.ForeColor = [System.Drawing.Color]::DimGray
-    $gGame.Controls.Add($lblGame)
+    $header = New-Object System.Windows.Forms.Panel
+    $header.Location = New-Object System.Drawing.Point(0, 0)
+    $header.Size = New-Object System.Drawing.Size(760, 76)
+    $header.BackColor = [System.Drawing.Color]::FromArgb(15, 23, 42)
+    $form.Controls.Add($header)
 
-    $gPcl = New-Group 'PCL 数据目录（可选，可以放多个；每个都会写一份主页）' 290 150
+    $lblHead = New-Lbl 'PCL2 时间统计主页' 28 10 500 36 $f16b ([System.Drawing.Color]::White)
+    $header.Controls.Add($lblHead)
+    $lblHeadSub = New-Lbl '安装向导 · 把 Minecraft 的游玩时长统计写进 PCL 2 的首页' 28 46 700 22 $f9 ([System.Drawing.Color]::FromArgb(148, 163, 184))
+    $header.Controls.Add($lblHeadSub)
+
+    # 步骤条
+    $stepNames = @('① 找到 PCL2', '② 选游戏目录', '③ 安装选项', '④ 开始安装')
+    $stepX = @(32, 212, 392, 572)
+    $stepLabels = @()
+    for ($i = 0; $i -lt 4; $i++) {
+        $sl = New-Lbl $stepNames[$i] $stepX[$i] 88 170 26 $f10 $C.Muted
+        $form.Controls.Add($sl)
+        $stepLabels += $sl
+    }
+    $line1 = New-Object System.Windows.Forms.Panel
+    $line1.Location = New-Object System.Drawing.Point(0, 126)
+    $line1.Size = New-Object System.Drawing.Size(760, 1)
+    $line1.BackColor = $C.Line
+    $form.Controls.Add($line1)
+
+    # 内容区：4 页
+    $contentY = 128
+    $contentH = 348
+    $p1 = New-Object System.Windows.Forms.Panel
+    $p1.Location = New-Object System.Drawing.Point(0, $contentY)
+    $p1.Size = New-Object System.Drawing.Size(760, $contentH)
+    $p1.BackColor = [System.Drawing.Color]::White
+    $form.Controls.Add($p1)
+    $p2 = New-Object System.Windows.Forms.Panel
+    $p2.Location = New-Object System.Drawing.Point(0, $contentY)
+    $p2.Size = New-Object System.Drawing.Size(760, $contentH)
+    $p2.BackColor = [System.Drawing.Color]::White
+    $form.Controls.Add($p2)
+    $p3 = New-Object System.Windows.Forms.Panel
+    $p3.Location = New-Object System.Drawing.Point(0, $contentY)
+    $p3.Size = New-Object System.Drawing.Size(760, $contentH)
+    $p3.BackColor = [System.Drawing.Color]::White
+    $form.Controls.Add($p3)
+    $p4 = New-Object System.Windows.Forms.Panel
+    $p4.Location = New-Object System.Drawing.Point(0, $contentY)
+    $p4.Size = New-Object System.Drawing.Size(760, $contentH)
+    $p4.BackColor = [System.Drawing.Color]::White
+    $form.Controls.Add($p4)
+    $p2.Visible = $false
+    $p3.Visible = $false
+    $p4.Visible = $false
+
+    # ---------- 第 1 页：找到 PCL2 ----------
+    $p1.Controls.Add((New-Lbl '先确认你的 PCL 2' 32 10 696 32 $f16b $C.Text))
+    $p1.Controls.Add((New-Lbl '这个工具把统计写进 PCL 2 的首页，所以电脑上必须先找到 PCL 2（原版 PCL2；社区版 PCLCE 暂不支持）。下面是自动找到的，没有就手动选一下。' 32 44 700 22 $f10 $C.Sub))
+
+    $lblPclState = New-Lbl '' 32 74 700 24 $f10 $C.Text
+    $p1.Controls.Add($lblPclState)
+
     $lstPcl = New-Object System.Windows.Forms.CheckedListBox
-    $lstPcl.Location = New-Object System.Drawing.Point(14, 20)
-    $lstPcl.Size = New-Object System.Drawing.Size(566, 100)
+    $lstPcl.Location = New-Object System.Drawing.Point(32, 104)
+    $lstPcl.Size = New-Object System.Drawing.Size(560, 164)
+    $lstPcl.Font = $f10
     $lstPcl.CheckOnClick = $true
+    $lstPcl.IntegralHeight = $false
+    $lstPcl.BorderStyle = [System.Windows.Forms.BorderStyle]::FixedSingle
     $lstPcl.HorizontalScrollbar = $true
-    $gPcl.Controls.Add($lstPcl)
-    $btnPclAdd = New-Object System.Windows.Forms.Button
-    $btnPclAdd.Text = '添加…'
-    $btnPclAdd.Location = New-Object System.Drawing.Point(590, 18)
-    $btnPclAdd.Size = New-Object System.Drawing.Size(90, 26)
-    $gPcl.Controls.Add($btnPclAdd)
-    $btnPclDel = New-Object System.Windows.Forms.Button
-    $btnPclDel.Text = '删除'
-    $btnPclDel.Location = New-Object System.Drawing.Point(590, 48)
-    $btnPclDel.Size = New-Object System.Drawing.Size(90, 26)
-    $gPcl.Controls.Add($btnPclDel)
-    $lblPcl = New-Object System.Windows.Forms.Label
-    $lblPcl.Location = New-Object System.Drawing.Point(16, 124)
-    $lblPcl.Size = New-Object System.Drawing.Size(660, 20)
-    $lblPcl.ForeColor = [System.Drawing.Color]::DimGray
-    $gPcl.Controls.Add($lblPcl)
+    $p1.Controls.Add($lstPcl)
 
-    $gOpt = New-Group '安装选项' 446 92
+    $btnPclAdd = New-Btn '浏览 PCL 文件夹…' 136 34 'ghost'
+    $btnPclAdd.Location = New-Object System.Drawing.Point(604, 104)
+    $p1.Controls.Add($btnPclAdd)
+    $btnPclDel = New-Btn '移除选中' 136 34 'ghost'
+    $btnPclDel.Location = New-Object System.Drawing.Point(604, 146)
+    $p1.Controls.Add($btnPclDel)
+    $btnPclRedetect = New-Btn '重新检测' 136 34 'default'
+    $btnPclRedetect.Location = New-Object System.Drawing.Point(604, 188)
+    $p1.Controls.Add($btnPclRedetect)
+
+    $p1.Controls.Add((New-Lbl "找不到 PCL？先打开一次 PCL 2，再回来点「重新检测」，通常就能自动找到。`r`n还是不行：右键桌面上的 PCL 快捷方式 →「打开文件所在的位置」，那个文件夹里能看到 Setup.ini，回来点「浏览 PCL 文件夹…」选它。" 32 280 708 52 $f9 $C.Muted))
+
+    # ---------- 第 2 页：选游戏目录 ----------
+    $p2.Controls.Add((New-Lbl '选择 Minecraft 游戏目录' 32 10 696 32 $f16b $C.Text))
+    $p2.Controls.Add((New-Lbl '选 .minecraft 文件夹（里面要有 versions 文件夹）。已经帮你找到并勾上了；有多个目录会合并统计，没在玩的取消勾选就行。' 32 44 700 22 $f10 $C.Sub))
+
+    $lblGameState = New-Lbl '' 32 74 700 24 $f10 $C.Text
+    $p2.Controls.Add($lblGameState)
+
+    $lstGame = New-Object System.Windows.Forms.CheckedListBox
+    $lstGame.Location = New-Object System.Drawing.Point(32, 104)
+    $lstGame.Size = New-Object System.Drawing.Size(560, 164)
+    $lstGame.Font = $f10
+    $lstGame.CheckOnClick = $true
+    $lstGame.IntegralHeight = $false
+    $lstGame.BorderStyle = [System.Windows.Forms.BorderStyle]::FixedSingle
+    $lstGame.HorizontalScrollbar = $true
+    $p2.Controls.Add($lstGame)
+
+    $btnGameAdd = New-Btn '添加 .minecraft…' 136 34 'ghost'
+    $btnGameAdd.Location = New-Object System.Drawing.Point(604, 104)
+    $p2.Controls.Add($btnGameAdd)
+    $btnGameDel = New-Btn '移除选中' 136 34 'ghost'
+    $btnGameDel.Location = New-Object System.Drawing.Point(604, 146)
+    $p2.Controls.Add($btnGameDel)
+
+    $p2.Controls.Add((New-Lbl '找不到？点「添加 .minecraft…」，选中里面带 versions 文件夹的那一层。' 32 284 708 22 $f9 $C.Muted))
+
+    # ---------- 第 3 页：安装选项 ----------
+    $p3.Controls.Add((New-Lbl '安装选项' 32 8 696 32 $f16b $C.Text))
+    $p3.Controls.Add((New-Lbl '默认设置就适合大多数人，不用改也能直接用。' 32 40 700 20 $f10 $C.Sub))
+    $p3.Controls.Add((New-Lbl 'Java 运行时（统计程序靠它运行，需要 17 或更高）' 32 68 700 20 $f10 $C.Text))
+
+    $cbJava = New-Object System.Windows.Forms.ComboBox
+    $cbJava.Location = New-Object System.Drawing.Point(32, 90)
+    $cbJava.Size = New-Object System.Drawing.Size(470, 26)
+    $cbJava.Font = $f10
+    $cbJava.DropDownStyle = 'DropDown'
+    $p3.Controls.Add($cbJava)
+
+    $btnJava = New-Btn '浏览…' 76 28 'ghost'
+    $btnJava.Location = New-Object System.Drawing.Point(510, 88)
+    $p3.Controls.Add($btnJava)
+    $btnJavaDl = New-Btn '下载 Java 21' 108 28 'ghost'
+    $btnJavaDl.Location = New-Object System.Drawing.Point(594, 88)
+    $p3.Controls.Add($btnJavaDl)
+
+    $lblJava = New-Lbl '' 32 122 708 22 $f9 $C.Muted
+    $p3.Controls.Add($lblJava)
+
+    $p3.Controls.Add((New-Lbl '勾选项' 32 152 700 20 $f10 $C.Text))
     $cbReplace = New-Object System.Windows.Forms.CheckBox
-    $cbReplace.Text = '把统计卡片写进 PCL 主页（每个勾选的 PCL 都写；原 Custom.xaml 自动备份到安装目录的「备份」文件夹）'
-    $cbReplace.Location = New-Object System.Drawing.Point(16, 22)
-    $cbReplace.Size = New-Object System.Drawing.Size(660, 22)
+    $cbReplace.Text = '把统计写进 PCL 主页（原来的主页会自动备份，不用担心被覆盖）'
+    $cbReplace.Location = New-Object System.Drawing.Point(32, 176)
+    $cbReplace.Size = New-Object System.Drawing.Size(708, 22)
+    $cbReplace.Font = $f10
     $cbReplace.Checked = $true
-    $gOpt.Controls.Add($cbReplace)
-
+    $p3.Controls.Add($cbReplace)
     $cbRun = New-Object System.Windows.Forms.CheckBox
-    $cbRun.Text = '安装完成后立刻统计一次'
-    $cbRun.Location = New-Object System.Drawing.Point(16, 46)
-    $cbRun.Size = New-Object System.Drawing.Size(660, 22)
+    $cbRun.Text = '装完立刻统计一次（要等几秒，打开 PCL 就能看到数字）'
+    $cbRun.Location = New-Object System.Drawing.Point(32, 202)
+    $cbRun.Size = New-Object System.Drawing.Size(708, 22)
+    $cbRun.Font = $f10
     $cbRun.Checked = $true
-    $gOpt.Controls.Add($cbRun)
-
+    $p3.Controls.Add($cbRun)
     $cbAuto = New-Object System.Windows.Forms.CheckBox
-    $cbAuto.Text = '把 PCL 主页来源自动切到「读取本地文件」（改 Setup.ini 的 UiCustomType，原文件备份到安装目录的「备份」文件夹）'
-    $cbAuto.Location = New-Object System.Drawing.Point(16, 70)
-    $cbAuto.Size = New-Object System.Drawing.Size(660, 22)
+    $cbAuto.Text = '顺便把 PCL 的主页来源切到「读取本地文件」（PCL 开着的话，装完重开一次生效）'
+    $cbAuto.Location = New-Object System.Drawing.Point(32, 228)
+    $cbAuto.Size = New-Object System.Drawing.Size(708, 22)
+    $cbAuto.Font = $f10
     $cbAuto.Checked = $true
-    $gOpt.Controls.Add($cbAuto)
+    $p3.Controls.Add($cbAuto)
 
-    $gData = New-Group '安装目录（refresh.jar / refresh.vbs / 模板 / config.ini / 统计产物 全装到这里）' 548 76
+    $p3.Controls.Add((New-Lbl '安装位置（不用改；装完这个文件夹可以单独拷走或直接删除）' 32 262 708 20 $f10 $C.Text))
+
     $tbData = New-Object System.Windows.Forms.TextBox
-    $tbData.Location = New-Object System.Drawing.Point(14, 24)
-    $tbData.Size = New-Object System.Drawing.Size(566, 24)
+    $tbData.Location = New-Object System.Drawing.Point(32, 286)
+    $tbData.Size = New-Object System.Drawing.Size(600, 26)
+    $tbData.Font = $f10
     $tbData.Text = $script:Root
     $script:LastDefaultData = $script:Root
-    $gData.Controls.Add($tbData)
-    $btnData = New-Object System.Windows.Forms.Button
-    $btnData.Text = '浏览…'
-    $btnData.Location = New-Object System.Drawing.Point(590, 23)
-    $btnData.Size = New-Object System.Drawing.Size(74, 26)
-    $gData.Controls.Add($btnData)
-    $lblData = New-Object System.Windows.Forms.Label
-    $lblData.Location = New-Object System.Drawing.Point(16, 51)
-    $lblData.Size = New-Object System.Drawing.Size(660, 20)
-    $lblData.ForeColor = [System.Drawing.Color]::DimGray
-    $lblData.Text = '默认放在第一个 PCL 目录旁边的 MCPlaytimeTracker\data。运行文件、统计产物、备份和日志都装到这里，装完整个目录可单独拷走。'
-    $gData.Controls.Add($lblData)
+    $p3.Controls.Add($tbData)
 
-    $tip = New-Object System.Windows.Forms.Label
-    $tip.Text = '列表里的每一行都可以勾选/取消，路径不对就「添加…」或选中后「删除」。Java 只在这里检测一次，之后启动统计不再重复扫描。'
-    $tip.Location = New-Object System.Drawing.Point(16, 656)
-    $tip.Size = New-Object System.Drawing.Size(694, 20)
-    $tip.ForeColor = [System.Drawing.Color]::DimGray
-    $form.Controls.Add($tip)
+    $btnData = New-Btn '浏览…' 84 28 'ghost'
+    $btnData.Location = New-Object System.Drawing.Point(642, 284)
+    $p3.Controls.Add($btnData)
+
+    $lblData = New-Lbl '默认放在 PCL 旁边；运行文件、统计结果和备份都会装到这里。' 32 318 708 20 $f9 $C.Muted
+    $p3.Controls.Add($lblData)
+
+    # ---------- 第 4 页：安装 ----------
+    $lblInstallTitle = New-Lbl '正在安装…' 32 10 696 32 $f16b $C.Text
+    $p4.Controls.Add($lblInstallTitle)
+    $lblInstallSub = New-Lbl '' 32 44 700 42 $f10 $C.Sub
+    $p4.Controls.Add($lblInstallSub)
 
     $logBox = New-Object System.Windows.Forms.TextBox
-    $logBox.Location = New-Object System.Drawing.Point(16, 680)
-    $logBox.Size = New-Object System.Drawing.Size(694, 104)
+    $logBox.Location = New-Object System.Drawing.Point(32, 92)
+    $logBox.Size = New-Object System.Drawing.Size(696, 196)
     $logBox.Multiline = $true
     $logBox.ReadOnly = $true
     $logBox.ScrollBars = 'Vertical'
-    $logBox.BackColor = [System.Drawing.Color]::White
-    $form.Controls.Add($logBox)
+    $logBox.BackColor = [System.Drawing.Color]::FromArgb(15, 23, 42)
+    $logBox.ForeColor = [System.Drawing.Color]::FromArgb(226, 232, 240)
+    $logBox.Font = $f9
+    $p4.Controls.Add($logBox)
     $script:LogBox = $logBox
 
-    $btnRe = New-Object System.Windows.Forms.Button
-    $btnRe.Text = '重新检测'
-    $btnRe.Location = New-Object System.Drawing.Point(16, 792)
-    $btnRe.Size = New-Object System.Drawing.Size(96, 30)
-    $form.Controls.Add($btnRe)
+    $btnOpenDir = New-Btn '打开安装目录' 128 34 'ghost'
+    $btnOpenDir.Location = New-Object System.Drawing.Point(32, 300)
+    $btnOpenDir.Visible = $false
+    $p4.Controls.Add($btnOpenDir)
 
-    $btnOk = New-Object System.Windows.Forms.Button
-    $btnOk.Text = '开始安装'
-    $btnOk.Location = New-Object System.Drawing.Point(506, 792)
-    $btnOk.Size = New-Object System.Drawing.Size(110, 30)
-    $form.Controls.Add($btnOk)
-    $form.AcceptButton = $btnOk
+    # ---------- 底栏 ----------
+    $footLine = New-Object System.Windows.Forms.Panel
+    $footLine.Location = New-Object System.Drawing.Point(0, 476)
+    $footLine.Size = New-Object System.Drawing.Size(760, 1)
+    $footLine.BackColor = $C.Line
+    $form.Controls.Add($footLine)
 
-    $btnCancel = New-Object System.Windows.Forms.Button
-    $btnCancel.Text = '取消'
-    $btnCancel.Location = New-Object System.Drawing.Point(626, 792)
-    $btnCancel.Size = New-Object System.Drawing.Size(84, 30)
-    $form.Controls.Add($btnCancel)
-    $form.CancelButton = $btnCancel
+    $lblFoot = New-Lbl '' 28 498 460 24 $f9 $C.Muted
+    $form.Controls.Add($lblFoot)
 
-    # 小屏幕自适应：按屏幕工作区高度压缩两个列表和日志框；还放不下就允许纵向滚动
-    $wa = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
-    $wantClient = 830
-    $clientH = [Math]::Max(520, [Math]::Min($wantClient, $wa.Height - 56))  # 56 = 标题栏 + 边框 + 上下留白
-    $need = $wantClient - $clientH
-    $gapTip = 32
-    $logH = 104
-    $instH = 150
-    if ($need -gt 0) {
-        $cut = [Math]::Min($need, 24); $gapTip -= $cut; $need -= $cut
-        $cut = [Math]::Min($need, 58); $logH -= $cut; $need -= $cut
-        $cut = [Math]::Min($need, 116)
-        $instH -= [int][Math]::Ceiling($cut / 2.0)
-        $need -= $cut
+    $btnBack = New-Btn '上一步' 100 36 'ghost'
+    $btnBack.Location = New-Object System.Drawing.Point(500, 490)
+    $form.Controls.Add($btnBack)
+    $btnNext = New-Btn '下一步  →' 124 36 'primary'
+    $btnNext.Location = New-Object System.Drawing.Point(612, 490)
+    $form.Controls.Add($btnNext)
+
+    $script:WizStep = 0
+    $script:WizInstalled = $false
+    $script:WizInstallFailed = $false
+    $script:WizInstallDir = ''
+    $script:GameTextToPath = @{}
+
+    $goStep = {
+        param([int]$n)
+        $script:WizStep = $n
+        $p1.Visible = ($n -eq 0)
+        $p2.Visible = ($n -eq 1)
+        $p3.Visible = ($n -eq 2)
+        $p4.Visible = ($n -eq 3)
+        for ($i = 0; $i -lt 4; $i++) {
+            if ($i -lt $n) { $stepLabels[$i].ForeColor = $C.Ok }
+            elseif ($i -eq $n) { $stepLabels[$i].ForeColor = $C.Primary }
+            else { $stepLabels[$i].ForeColor = $C.Muted }
+        }
+        if ($n -eq 1 -or $n -eq 2) { $btnBack.Visible = $true } else { $btnBack.Visible = $false }
+        $btnNext.Visible = $true
+        $btnNext.Enabled = $true
+        if ($n -eq 3) { $btnNext.Text = '完成' } else { $btnNext.Text = '下一步  →' }
+        $lblFoot.Text = ''
+        $lblFoot.ForeColor = $C.Muted
     }
-    $gameY = 134
-    $pclY = $gameY + $instH + 6
-    $optY = $pclY + $instH + 6
-    $dataY = $optY + 92 + 10
-    $tipY = $dataY + 76 + $gapTip
-    $logY = $tipY + 20 + 4
-    $btnY = $logY + $logH + 8
-    $contentH = $btnY + 30 + 8
-    $lstH = [Math]::Max(40, $instH - 50)
-
-    $gGame.Location = New-Object System.Drawing.Point(14, $gameY)
-    $gGame.Size = New-Object System.Drawing.Size(696, $instH)
-    $lstGame.Size = New-Object System.Drawing.Size(566, $lstH)
-    $lblGame.Location = New-Object System.Drawing.Point(16, ($instH - 26))
-    $gPcl.Location = New-Object System.Drawing.Point(14, $pclY)
-    $gPcl.Size = New-Object System.Drawing.Size(696, $instH)
-    $lstPcl.Size = New-Object System.Drawing.Size(566, $lstH)
-    $lblPcl.Location = New-Object System.Drawing.Point(16, ($instH - 26))
-    $gOpt.Location = New-Object System.Drawing.Point(14, $optY)
-    $gData.Location = New-Object System.Drawing.Point(14, $dataY)
-    $tip.Location = New-Object System.Drawing.Point(16, $tipY)
-    $logBox.Location = New-Object System.Drawing.Point(16, $logY)
-    $logBox.Size = New-Object System.Drawing.Size(694, $logH)
-    $btnRe.Location = New-Object System.Drawing.Point(16, $btnY)
-    $btnOk.Location = New-Object System.Drawing.Point(506, $btnY)
-    $btnCancel.Location = New-Object System.Drawing.Point(626, $btnY)
-
-    if ($contentH -le $clientH) {
-        $form.ClientSize = New-Object System.Drawing.Size(724, $clientH)
-    } else {
-        $form.AutoScroll = $true
-        $form.AutoScrollMinSize = New-Object System.Drawing.Size(724, $contentH)
-        $form.ClientSize = New-Object System.Drawing.Size(742, $clientH)  # 多 18 给纵向滚动条让位
-    }
-    $script:LayoutInfo = ('窗口客户区 ' + $form.ClientSize.Width + 'x' + $form.ClientSize.Height + '，内容高 ' + $contentH + '，滚动=' + [bool]$form.AutoScroll)
-
-    $script:JavaPaths = @{}
 
     $detect = {
-        $logBox.Clear()
-        Log '开始检测…'
-        $form.Cursor = [System.Windows.Forms.Cursors]::WaitCursor
         $pclDirs = @(Find-PclDirs)
-        $gameDirs = @(Find-GameDirs -PclDirs @($pclDirs | ForEach-Object { $_.Dir }))
+        $pclPaths = @($pclDirs | ForEach-Object { $_.Dir })
+        if ($pclPaths.Count -gt 0) { $gameDirs = @(Find-GameDirs -PclDirs $pclPaths) }
+        else { $gameDirs = @(Find-GameDirs) }
         $javaList = @(Find-JavaCandidates -GameDirs $gameDirs)
-        $form.Cursor = [System.Windows.Forms.Cursors]::Default
-
-        $cbJava.Items.Clear()
-        $script:JavaPaths = @{}
-        foreach ($j in $javaList) {
-            $text = $j.Path
-            [void]$cbJava.Items.Add($text)
-            $script:JavaPaths[$text] = $j.Path
-        }
-        if ($javaList.Count -gt 0) {
-            $cbJava.Text = $javaList[0].Path
-            $lblJava.Text = ('找到 ' + $javaList.Count + ' 个 Java，已选主版本 ' + $javaList[0].Major + '；可以下拉换，也可以手填路径。')
-            Log ('Java：' + $javaList.Count + ' 个，选中最高的 v' + $javaList[0].Major)
-        } else {
-            $lblJava.Text = '没找到 Java。点右边「下载 Java 21」装一个（.msi 一路下一步），装完点「重新检测」；也可以手动指定 javaw.exe。'
-            Log '⚠ 没找到 Java'
-        }
-
-        $lstGame.Items.Clear()
-        foreach ($g in $gameDirs) { [void]$lstGame.Items.Add($g, $true) }
-        if ($gameDirs.Count -gt 0) {
-            $lblGame.Text = ('检测到 ' + $gameDirs.Count + ' 个游戏目录，默认全勾上；不想统计的取消勾选即可。多个目录的数字会合并成一份。')
-            foreach ($g in $gameDirs) { Log ('游戏目录：' + $g + '，' + (Get-InstCount $g) + ' 个实例') }
-        } else {
-            $lblGame.Text = '没自动找到游戏目录，点「添加…」选到 .minecraft 那一层（可以加多个）。'
-            Log '⚠ 没找到游戏目录'
-        }
 
         $lstPcl.Items.Clear()
-            foreach ($p in $pclDirs) {
-            [void]$lstPcl.Items.Add($p.Dir, $true)
-            Log ('PCL：' + $p.Dir + '  exe=' + $p.Exe)
-        }
+        foreach ($p in $pclDirs) { [void]$lstPcl.Items.Add($p.Dir, $true) }
         if ($pclDirs.Count -gt 0) {
-            $lblPcl.Text = ('检测到 ' + $pclDirs.Count + ' 个 PCL 目录，默认全接上；每个 PCL 的主页都会写一份统计卡片。')
+            $lblPclState.Text = '✓ 已找到 ' + $pclDirs.Count + ' 个 PCL 2，默认都勾上了。'
+            $lblPclState.ForeColor = $C.Ok
         } else {
-            $lblPcl.Text = '没检测到 PCL（不影响统计，只是主页那张卡片接不进去）。'
-            Log '· 没找到 PCL'
+            $lblPclState.Text = '没有找到 PCL 2。请点右边的「浏览 PCL 文件夹…」手动选择，或先打开一次 PCL 2 再点「重新检测」。'
+            $lblPclState.ForeColor = $C.Err
         }
-        # 数据目录的默认值跟着「第一个 PCL」走；用户自己改过就保留他填的
-        $newDefault = Get-DefaultDataDir @($pclDirs | ForEach-Object { $_.Dir })
+
+        $script:GameTextToPath = @{}
+        $lstGame.Items.Clear()
+        foreach ($g in $gameDirs) {
+            $text = $g + '  （' + (Get-InstCount $g) + ' 个实例）'
+            $script:GameTextToPath[$text] = $g
+            [void]$lstGame.Items.Add($text, $true)
+        }
+        if ($gameDirs.Count -gt 0) {
+            $lblGameState.Text = '✓ 已找到 ' + $gameDirs.Count + ' 个游戏目录，默认都勾上了。'
+            $lblGameState.ForeColor = $C.Ok
+        } else {
+            $lblGameState.Text = '没有自动找到游戏目录，请点右边的「添加 .minecraft…」手动选择。'
+            $lblGameState.ForeColor = $C.Err
+        }
+
+        $cbJava.Items.Clear()
+        foreach ($j in $javaList) { [void]$cbJava.Items.Add($j.Path) }
+        if ($javaList.Count -gt 0) {
+            $cbJava.Text = $javaList[0].Path
+            if ($javaList[0].Major -ge 17) {
+                $lblJava.Text = '✓ 已找到 Java ' + $javaList[0].Major + '，可以直接用；也可以下拉换别的版本。'
+                $lblJava.ForeColor = $C.Ok
+            } else {
+                $lblJava.Text = '找到的 Java 是 ' + $javaList[0].Major + '，太旧了（需要 17+）。点「下载 Java 21」装一个，或点「浏览…」手动选。'
+                $lblJava.ForeColor = $C.Err
+            }
+        } else {
+            $cbJava.Text = ''
+            $lblJava.Text = '没有找到 Java 17 或更高版本。点「下载 Java 21」装一个，或者点「浏览…」手动选 javaw.exe。'
+            $lblJava.ForeColor = $C.Err
+        }
+
+        $newDefault = Get-DefaultDataDir $pclPaths
         $cur = $tbData.Text.Trim()
-        if (-not $cur -or $cur -eq $script:LastDefaultData) {
-            $tbData.Text = $newDefault
-            Log ('安装目录默认：' + $newDefault)
-        }
+        if (-not $cur -or $cur -eq $script:LastDefaultData) { $tbData.Text = $newDefault }
         $script:LastDefaultData = $newDefault
-
-        Log '检测完成，确认下面的内容没问题就点「开始安装」。'
     }
 
-    $btnRe.Add_Click($detect)
+    # ---------- 事件 ----------
+    $btnNext.Add_Click({
+        $n = $script:WizStep
+        if ($n -eq 0) {
+            if ($lstPcl.CheckedItems.Count -eq 0) {
+                $lblPclState.Text = '✗ 必须先找到并勾选一个 PCL 2 才能继续。没有的话点「浏览 PCL 文件夹…」手动选。'
+                $lblPclState.ForeColor = $C.Err
+                return
+            }
+            & $goStep 1
+        } elseif ($n -eq 1) {
+            if ($lstGame.CheckedItems.Count -eq 0) {
+                $lblGameState.Text = '✗ 请至少勾选一个游戏目录。找不到就点「添加 .minecraft…」。'
+                $lblGameState.ForeColor = $C.Err
+                return
+            }
+            & $goStep 2
+        } elseif ($n -eq 2) {
+            $java = $cbJava.Text.Trim()
+            if (-not $java) {
+                $lblJava.Text = '✗ 还没有指定 Java。点「下载 Java 21」装一个，或点「浏览…」选 javaw.exe。'
+                $lblJava.ForeColor = $C.Err
+                return
+            }
+            $javaExe = $java -replace '(?i)javaw\.exe$', 'java.exe'
+            if (-not (Test-Path -LiteralPath $java) -and -not (Test-Path -LiteralPath $javaExe)) {
+                $lblJava.Text = '✗ 找不到这个 Java 文件，请点「浏览…」重新选择 javaw.exe。'
+                $lblJava.ForeColor = $C.Err
+                return
+            }
+            $maj = Get-Major $javaExe
+            if ($maj -gt 0 -and $maj -lt 17) {
+                $lblJava.Text = '✗ 这个 Java 是 ' + $maj + '，太旧了，需要 17 或更高。点「下载 Java 21」。'
+                $lblJava.ForeColor = $C.Err
+                return
+            }
+            if (-not $tbData.Text.Trim()) {
+                $lblData.Text = '✗ 请填写安装位置，或点「浏览…」选一个文件夹。'
+                $lblData.ForeColor = $C.Err
+                return
+            }
+            & $startInstall
+        } elseif ($n -eq 3) {
+            if ($script:WizInstalled) { $form.Close(); return }
+            if ($script:WizInstallFailed) { $script:WizInstallFailed = $false; & $goStep 2; return }
+        }
+    })
 
-    if ($script:Smoke) {
-        $form.Show()
-        [System.Windows.Forms.Application]::DoEvents()
-        & $detect
-        [System.Windows.Forms.Application]::DoEvents()
-        Write-Host ('SMOKE java=[' + $cbJava.Text + '] ' + $lblJava.Text)
-        Write-Host ('SMOKE game=' + $lstGame.CheckedItems.Count + ' 项 [' + (($lstGame.CheckedItems | ForEach-Object { $_ }) -join ' | ') + '] ' + $lblGame.Text)
-        Write-Host ('SMOKE pcl=' + $lstPcl.CheckedItems.Count + ' 项 [' + (($lstPcl.CheckedItems | ForEach-Object { $_ }) -join ' | ') + '] ' + $lblPcl.Text)
-        Write-Host ('SMOKE data=[' + $tbData.Text + '] ' + $lblData.Text)
-        Write-Host ('SMOKE 日志 ' + $logBox.Lines.Count + ' 行；选项 ' + $cbReplace.Checked + '/' + $cbRun.Checked + '/' + $cbAuto.Checked)
-        Write-Host ('SMOKE 布局 ' + $script:LayoutInfo + '；按钮底=' + ($btnOk.Location.Y + $btnOk.Height) + '；工作区高=' + [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea.Height)
-        $form.Close()
-        return
-    }
+    $btnBack.Add_Click({
+        if ($script:WizStep -eq 2) { & $goStep 1 }
+        elseif ($script:WizStep -eq 1) { & $goStep 0 }
+    })
 
-    $form.Add_Shown($detect)
+    $btnPclAdd.Add_Click({
+        $dlg = New-Object System.Windows.Forms.FolderBrowserDialog
+        $dlg.Description = '选择 PCL 2 所在的文件夹（里面要有 Setup.ini）'
+        if ($dlg.ShowDialog() -ne 'OK') { return }
+        $p = $dlg.SelectedPath.TrimEnd('\')
+        if (-not (Test-Path -LiteralPath (Join-Path $p 'Setup.ini'))) {
+            $lblPclState.Text = '✗ 这个文件夹里没有 Setup.ini，不像是 PCL 的文件夹。请重新选（里面要有 Setup.ini）。'
+            $lblPclState.ForeColor = $C.Err
+            return
+        }
+        if (-not $lstPcl.Items.Contains($p)) { [void]$lstPcl.Items.Add($p, $true) }
+        $lblPclState.Text = '✓ 已加入：' + $p + '（现在勾选了 ' + $lstPcl.CheckedItems.Count + ' 个 PCL）'
+        $lblPclState.ForeColor = $C.Ok
+        $pclPaths = @($lstPcl.CheckedItems | ForEach-Object { [string]$_ })
+        $newDefault = Get-DefaultDataDir $pclPaths
+        $cur = $tbData.Text.Trim()
+        if (-not $cur -or $cur -eq $script:LastDefaultData) { $tbData.Text = $newDefault }
+        $script:LastDefaultData = $newDefault
+    })
+
+    $btnPclDel.Add_Click({
+        $i = $lstPcl.SelectedIndex
+        if ($i -lt 0) {
+            $lblPclState.Text = '先在列表里点一行选中，再点「移除选中」。'
+            $lblPclState.ForeColor = $C.Err
+            return
+        }
+        $lstPcl.Items.RemoveAt($i)
+        if ($lstPcl.CheckedItems.Count -gt 0) {
+            $lblPclState.Text = '✓ 已移除一个，还剩 ' + $lstPcl.CheckedItems.Count + ' 个 PCL。'
+            $lblPclState.ForeColor = $C.Ok
+        } else {
+            $lblPclState.Text = '✗ 还没有可用的 PCL，必须找到并勾选 PCL 2 才能继续。'
+            $lblPclState.ForeColor = $C.Err
+        }
+    })
+
+    $btnPclRedetect.Add_Click($detect)
+
+    $btnGameAdd.Add_Click({
+        $dlg = New-Object System.Windows.Forms.FolderBrowserDialog
+        $dlg.Description = '选择 .minecraft 文件夹（里面要有 versions）'
+        if ($dlg.ShowDialog() -ne 'OK') { return }
+        $p = $dlg.SelectedPath.TrimEnd('\')
+        $n = Get-InstCount $p
+        if ($n -le 0) {
+            $lblGameState.Text = '✗ 这个文件夹里没有 versions 文件夹，可能选错了一层。请选 .minecraft 那一层。'
+            $lblGameState.ForeColor = $C.Err
+            return
+        }
+        $dup = $false
+        foreach ($t in $script:GameTextToPath.Keys) {
+            if ($script:GameTextToPath[$t] -eq $p) { $dup = $true; break }
+        }
+        if (-not $dup) {
+            $text = $p + '  （' + $n + ' 个实例）'
+            $script:GameTextToPath[$text] = $p
+            [void]$lstGame.Items.Add($text, $true)
+        }
+        $lblGameState.Text = '✓ 已加入：' + $p + '（现在勾选了 ' + $lstGame.CheckedItems.Count + ' 个目录）'
+        $lblGameState.ForeColor = $C.Ok
+    })
+
+    $btnGameDel.Add_Click({
+        $i = $lstGame.SelectedIndex
+        if ($i -lt 0) {
+            $lblGameState.Text = '先在列表里点一行选中，再点「移除选中」。'
+            $lblGameState.ForeColor = $C.Err
+            return
+        }
+        $item = [string]$lstGame.Items[$i]
+        $lstGame.Items.RemoveAt($i)
+        if ($script:GameTextToPath.ContainsKey($item)) { $script:GameTextToPath.Remove($item) }
+        if ($lstGame.CheckedItems.Count -gt 0) {
+            $lblGameState.Text = '✓ 已移除一个，还剩 ' + $lstGame.CheckedItems.Count + ' 个被勾选。'
+            $lblGameState.ForeColor = $C.Ok
+        } else {
+            $lblGameState.Text = '✗ 请至少勾选一个游戏目录，点「添加 .minecraft…」可以添加。'
+            $lblGameState.ForeColor = $C.Err
+        }
+    })
 
     $btnJava.Add_Click({
         $dlg = New-Object System.Windows.Forms.OpenFileDialog
         $dlg.Title = '选择 javaw.exe'
-        $dlg.Filter = 'javaw.exe|javaw.exe|所有程序|*.exe'
-        if ($dlg.ShowDialog() -eq 'OK') {
-            $cbJava.Text = $dlg.FileName
-            $maj = Get-Major ($dlg.FileName -replace '(?i)javaw\.exe$', 'java.exe')
-            if ($maj -gt 0) { $lblJava.Text = '手动指定：主版本 ' + $maj } else { $lblJava.Text = '手动指定（读不到版本号，可能不是有效的 Java）' }
+        $dlg.Filter = 'javaw.exe|javaw.exe|java.exe|java.exe|所有程序|*.exe'
+        if ($dlg.ShowDialog() -ne 'OK') { return }
+        $cbJava.Text = $dlg.FileName
+        $maj = Get-Major ($dlg.FileName -replace '(?i)javaw\.exe$', 'java.exe')
+        if ($maj -ge 17) {
+            $lblJava.Text = '✓ 已手动选择：Java ' + $maj + '，可以用。'
+            $lblJava.ForeColor = $C.Ok
+        } elseif ($maj -gt 0) {
+            $lblJava.Text = '✗ 这个是 Java ' + $maj + '，太旧了（需要 17 或更高）。'
+            $lblJava.ForeColor = $C.Err
+        } else {
+            $lblJava.Text = '选中的路径读不到版本号，请确认选的是 javaw.exe。'
+            $lblJava.ForeColor = $C.Err
         }
     })
 
     $btnJavaDl.Add_Click({
         try {
             Start-Process 'https://adoptium.net/temurin/releases/?version=21&os=windows&arch=x64&package=jdk'
-            $lblJava.Text = '下载页已打开。装完（.msi 一路下一步）回来点「重新检测」就行。'
+            $lblJava.Text = '已打开下载页。装完（.msi 一路下一步）回来后点「浏览…」选 javaw.exe，或者重新打开安装器。'
+            $lblJava.ForeColor = $C.Sub
         } catch {
-            [void][System.Windows.Forms.MessageBox]::Show('打不开浏览器，手动访问：https://adoptium.net/temurin/releases/?version=21', 'PCL2 时间统计主页')
+            $lblJava.Text = '打不开浏览器，请手动访问：https://adoptium.net/temurin/releases/?version=21'
+            $lblJava.ForeColor = $C.Err
         }
     })
 
-    $btnGameAdd.Add_Click({
-        $dlg = New-Object System.Windows.Forms.FolderBrowserDialog
-        $dlg.Description = '选择 .minecraft 文件夹（里面要有 versions）'
-        if ($dlg.ShowDialog() -eq 'OK') {
-            $p = $dlg.SelectedPath
-            $n = Get-InstCount $p
-            if ($n -le 0) {
-                $lblGame.Text = '⚠ 这个目录里没有 versions，可能选错了一层：' + $p
-                return
-            }
-            if (-not $lstGame.Items.Contains($p)) { [void]$lstGame.Items.Add($p, $true) }
-            $lblGame.Text = ('已加入 ' + $p + '（' + $n + ' 个实例）。现在共勾选 ' + $lstGame.CheckedItems.Count + ' 个目录。')
-        }
-    })
-
-    $btnGameDel.Add_Click({
-        $idx = $lstGame.SelectedIndex
-        if ($idx -ge 0) {
-            $lstGame.Items.RemoveAt($idx)
-            $lblGame.Text = ('已删除，还剩 ' + $lstGame.CheckedItems.Count + ' 个目录被勾选。')
+    $cbJava.Add_SelectedIndexChanged({
+        $j = $cbJava.Text.Trim()
+        if (-not $j) { return }
+        $maj = Get-Major ($j -replace '(?i)javaw\.exe$', 'java.exe')
+        if ($maj -ge 17) {
+            $lblJava.Text = '✓ 已选择 Java ' + $maj + '，可以用。'
+            $lblJava.ForeColor = $C.Ok
+        } elseif ($maj -gt 0) {
+            $lblJava.Text = '✗ 这个是 Java ' + $maj + '，太旧了（需要 17 或更高）。'
+            $lblJava.ForeColor = $C.Err
         } else {
-            $lblGame.Text = '先在列表里选中一行，再点「删除」。'
-        }
-    })
-
-    $btnPclAdd.Add_Click({
-        $dlg = New-Object System.Windows.Forms.FolderBrowserDialog
-        $dlg.Description = '选择 PCL 数据目录（里面要有 Setup.ini）'
-        if ($dlg.ShowDialog() -eq 'OK') {
-            $p = $dlg.SelectedPath
-            if (-not (Test-Path -LiteralPath (Join-Path $p 'Setup.ini'))) {
-                $lblPcl.Text = '⚠ 这个目录里没有 Setup.ini，可能不是 PCL 的数据目录：' + $p
-                return
-            }
-            if (-not $lstPcl.Items.Contains($p)) { [void]$lstPcl.Items.Add($p, $true) }
-            $lblPcl.Text = ('已加入 ' + $p + '。现在共 ' + $lstPcl.CheckedItems.Count + ' 个 PCL 会被接入。')
-        }
-    })
-
-    $btnPclDel.Add_Click({
-        $idx = $lstPcl.SelectedIndex
-        if ($idx -ge 0) {
-            $lstPcl.Items.RemoveAt($idx)
-            $lblPcl.Text = ('已删除，还剩 ' + $lstPcl.CheckedItems.Count + ' 个 PCL 会被接入。')
-        } else {
-            $lblPcl.Text = '先在列表里选中一行，再点「删除」。'
+            $lblJava.Text = '这个路径读不到版本号，请确认选的是 javaw.exe。'
+            $lblJava.ForeColor = $C.Err
         }
     })
 
     $btnData.Add_Click({
         $dlg = New-Object System.Windows.Forms.FolderBrowserDialog
-        $dlg.Description = '选一个文件夹作为安装目录（refresh.jar 和统计产物都装到这里）'
-        if ($dlg.ShowDialog() -eq 'OK') {
-            $tbData.Text = $dlg.SelectedPath
-            $lblData.Text = '已改到别的文件夹；原来程序目录里的 sessions.json 会自动复制过去，历史不会丢。'
-        }
+        $dlg.Description = '选一个文件夹作为安装位置（程序、统计结果和备份都会装到这里）'
+        if ($dlg.ShowDialog() -ne 'OK') { return }
+        $tbData.Text = $dlg.SelectedPath
+        $lblData.Text = '已改到新位置。原来位置里的历史记录（sessions.json）会自动复制过去，历史不会丢。'
+        $lblData.ForeColor = $C.Ok
     })
 
-    $btnCancel.Add_Click({ $form.Close() })
+    $btnOpenDir.Add_Click({
+        try { Start-Process 'explorer.exe' -ArgumentList ('"' + $script:WizInstallDir + '"') } catch { }
+    })
 
-    $btnOk.Add_Click({
+    $startInstall = {
         $java = $cbJava.Text.Trim()
-        $games = @($lstGame.CheckedItems | ForEach-Object { [string]$_ })
-        $pcls = @($lstPcl.CheckedItems | ForEach-Object { [string]$_ })
-        if (-not $java) { [void][System.Windows.Forms.MessageBox]::Show('请先指定 Java。', 'PCL2 时间统计主页'); return }
-        if ($games.Count -eq 0) { [void][System.Windows.Forms.MessageBox]::Show('请至少勾选一个游戏目录（点「添加…」也能加）。', 'PCL2 时间统计主页'); return }
+        $games = @()
+        foreach ($t in $lstGame.CheckedItems) {
+            if ($script:GameTextToPath.ContainsKey([string]$t)) { $games += $script:GameTextToPath[[string]$t] }
+        }
+        $pcls = @()
+        foreach ($t in $lstPcl.CheckedItems) { $pcls += [string]$t }
+        $data = $tbData.Text.Trim()
 
         $script:OptReplace = $cbReplace.Checked
         $script:OptRun = $cbRun.Checked
         $script:OptAutoSwitch = $cbAuto.Checked
+        $script:WizInstalled = $false
+        $script:WizInstallFailed = $false
 
-        $summary = @()
-        $summary += 'Java：' + $java
-        $summary += ('游戏目录（' + $games.Count + '）：')
-        foreach ($g in $games) { $summary += '  · ' + $g }
-        if ($pcls.Count -gt 0) {
-            $summary += ('PCL 目录（' + $pcls.Count + '）：')
-            foreach ($p in $pcls) { $summary += '  · ' + $p }
-        } else {
-            $summary += 'PCL 目录：不使用'
-        }
-        $data = $tbData.Text.Trim()
-        $summary += '替换主页：' + $(if ($script:OptReplace) { '是' } else { '否' })
-        $summary += '自动切换 PCL 主页来源：' + $(if ($script:OptAutoSwitch) { '是' } else { '否' })
-        $summary += '安装目录（程序+数据）：' + $(if ($data) { $data } else { $script:Root + '（跟程序放一起）' })
-        $summary += ''
-        $summary += '确认按这个装？'
-        $r = [System.Windows.Forms.MessageBox]::Show(($summary -join "`r`n"), '最后确认', 'OKCancel', 'Question')
-        if ($r -ne 'OK') { return }
-
-        $btnOk.Enabled = $false
+        & $goStep 3
+        $btnBack.Visible = $false
+        $btnNext.Enabled = $false
+        $btnNext.Text = '正在安装…'
+        $btnOpenDir.Visible = $false
+        $lblFoot.Text = ''
+        $lblInstallTitle.Text = '正在安装…'
+        $lblInstallTitle.ForeColor = $C.Text
+        $lblInstallSub.Text = '正在把运行文件和统计结果装到电脑上，稍等几秒。'
+        $lblInstallSub.ForeColor = $C.Sub
+        $logBox.Clear()
         $form.Cursor = [System.Windows.Forms.Cursors]::WaitCursor
+        $msg = ''
         try {
             $msg = Invoke-Install $java $games $pcls $data
         } catch {
             $msg = '出错了：' + $_.Exception.Message
-            Log $msg
         }
         $form.Cursor = [System.Windows.Forms.Cursors]::Default
-        $btnOk.Enabled = $true
-        if ($msg -like '*无效*' -or $msg -like '*没有*' -or $msg -like '*太旧*' -or $msg -like '*出错*' -or $msg -like '*找不到*') {
-            [void][System.Windows.Forms.MessageBox]::Show($msg, '没装成', 'OK', 'Warning')
-            return
-        }
-        [void][System.Windows.Forms.MessageBox]::Show(('装好了。' + $(if ($msg) { "`r`n`r`n" + $msg } else { '' }) + "`r`n`r`n现在打开 PCL 主页，就能看到统计卡片了。"), 'PCL2 时间统计主页', 'OK', 'Information')
-        $form.Close()
-    })
 
+        $ok = -not ($msg -match '无效|没有指定|没有生成|太旧|出错|复制.*失败|建不出来|找不到|路径')
+        if ($ok) {
+            $script:WizInstalled = $true
+            if ($data) { $script:WizInstallDir = $data } else { $script:WizInstallDir = Get-DefaultDataDir $pcls }
+            if ($msg) { $logBox.AppendText("`r`n" + $msg + "`r`n") }
+            $lblInstallTitle.Text = '安装完成！'
+            $lblInstallTitle.ForeColor = $C.Ok
+            $lblInstallSub.Text = '现在打开 PCL 2，主页上就能看到统计卡片了。如果 PCL 现在还开着，请关掉再重新打开一次才能看到。'
+            $lblInstallSub.ForeColor = $C.Sub
+            $btnOpenDir.Visible = $true
+            $btnNext.Enabled = $true
+            $btnNext.Text = '完成'
+            for ($i = 0; $i -lt 4; $i++) { $stepLabels[$i].ForeColor = $C.Ok }
+            $lblFoot.Text = '安装好了，点「完成」关闭窗口。'
+            $lblFoot.ForeColor = $C.Ok
+        } else {
+            $script:WizInstallFailed = $true
+            $lblInstallTitle.Text = '安装没有完成'
+            $lblInstallTitle.ForeColor = $C.Err
+            $lblInstallSub.Text = $msg
+            $lblInstallSub.ForeColor = $C.Err
+            $btnNext.Enabled = $true
+            $btnNext.Text = '返回修改'
+            $lblFoot.Text = '看看上面的原因，点「返回修改」可以改选项再装一次。'
+            $lblFoot.ForeColor = $C.Err
+        }
+    }
+
+    if ($script:Smoke) {
+        $form.Show()
+        [System.Windows.Forms.Application]::DoEvents()
+        & $detect
+        [System.Windows.Forms.Application]::DoEvents()
+        Write-Host ('SMOKE 步骤=' + $script:WizStep + ' PCL=' + $lstPcl.Items.Count + '/' + $lstPcl.CheckedItems.Count + ' [' + (($lstPcl.CheckedItems | ForEach-Object { $_ }) -join ' | ') + '] 状态=' + $lblPclState.Text)
+        if ($lstPcl.CheckedItems.Count -gt 0) {
+            $btnNext.PerformClick()
+            [System.Windows.Forms.Application]::DoEvents()
+            Write-Host ('SMOKE 步骤=' + $script:WizStep + ' 游戏=' + $lstGame.Items.Count + '/' + $lstGame.CheckedItems.Count + ' 状态=' + $lblGameState.Text)
+            if ($lstGame.CheckedItems.Count -gt 0) {
+                $btnNext.PerformClick()
+                [System.Windows.Forms.Application]::DoEvents()
+                Write-Host ('SMOKE 步骤=' + $script:WizStep + ' Java=[' + $cbJava.Text + '] 提示=' + $lblJava.Text)
+                Write-Host ('SMOKE 安装位置=[' + $tbData.Text + '] 提示=' + $lblData.Text + ' 选项=' + $cbReplace.Checked + '/' + $cbRun.Checked + '/' + $cbAuto.Checked)
+                $btnBack.PerformClick()
+                [System.Windows.Forms.Application]::DoEvents()
+                Write-Host ('SMOKE 上一步后步骤=' + $script:WizStep)
+            }
+        }
+        Write-Host ('SMOKE 界面=' + $form.ClientSize.Width + 'x' + $form.ClientSize.Height + '；工作区高=' + [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea.Height)
+        $form.Close()
+        return
+    }
+
+    $form.Add_Shown($detect)
     [void]$form.ShowDialog()
 }
 
@@ -1124,6 +1336,11 @@ if ($Apply) {
         if (@($PclDir).Count -eq 0 -and $pcls.Count -eq 0) {
             $pcls = @($pclDirs | ForEach-Object { $_.Dir })
         }
+    }
+
+    if ($pcls.Count -eq 0) {
+        Write-Host '没有找到 PCL 目录：本工具必须配合 PCL2 使用。请用图形界面安装，或用 -PclDir 指定 PCL 文件夹。'
+        exit 1
     }
 
     $msg = Invoke-Install $j $games $pcls $DataDir
