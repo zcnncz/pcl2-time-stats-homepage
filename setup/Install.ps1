@@ -298,6 +298,17 @@ function Get-GameFromPcl([string]$pcl) {
     return ''
 }
 
+# 网易版常见目录：<盘>:\netease_minecraft_neoforge、<盘>:\MCLDownload\Game\.minecraft
+function Test-NeteaseDir([string]$game) {
+    if (-not $game) { return $false }
+    try {
+        $p = ([System.IO.Path]::GetFullPath($game)).TrimEnd('\').Replace('/', '\').ToLowerInvariant()
+    } catch { return $false }
+    if ($p -match '\\netease_minecraft_neoforge$') { return $true }
+    if ($p -match '\\mcldownload\\game\\\.minecraft$') { return $true }
+    return $false
+}
+
 function Find-GameDirs {
     param([string[]]$PclDirs = @())
 
@@ -314,6 +325,17 @@ function Find-GameDirs {
     $cand += (Join-Path $env:APPDATA '.minecraft')
     $cand += (Join-Path ([Environment]::GetFolderPath('Desktop')) '.minecraft')
     $cand += (Join-Path $script:Root '..\.minecraft')
+
+    # 网易版：每个盘根目录下的两种常见位置（有 versions 才会被收进来）
+    try {
+        foreach ($drv in [System.IO.DriveInfo]::GetDrives()) {
+            if ($drv.DriveType -ne 'Fixed' -and $drv.DriveType -ne 'Removable') { continue }
+            if (-not $drv.IsReady) { continue }
+            $r = $drv.RootDirectory.FullName
+            $cand += (Join-Path $r 'netease_minecraft_neoforge')
+            $cand += (Join-Path $r 'MCLDownload\Game\.minecraft')
+        }
+    } catch { }
 
     foreach ($g in $cand) {
         if (-not $g) { continue }
@@ -696,7 +718,7 @@ function Show-Check {
 
     Write-Host '=== 游戏目录 ==='
     if ($gameDirs.Count -eq 0) { Write-Host '  （没找到）' }
-    foreach ($g in $gameDirs) { Write-Host ('  ' + $g + '   ' + (Get-InstCount $g) + ' 个实例') }
+    foreach ($g in $gameDirs) { $nt = ''; if (Test-NeteaseDir $g) { $nt = ' [网易版]' }; Write-Host ('  ' + $g + '   ' + (Get-InstCount $g) + ' 个实例' + $nt) }
 }
 
 # ---------------- 图形界面（向导） ----------------
@@ -856,7 +878,7 @@ function Show-Ui {
 
     # ---------- 第 2 页：选游戏目录 ----------
     $p2.Controls.Add((New-Lbl '选择 Minecraft 游戏目录' 32 10 696 32 $f16b $C.Text))
-    $p2.Controls.Add((New-Lbl '选 .minecraft 文件夹（里面要有 versions 文件夹）。已经帮你找到并勾上了；有多个目录会合并统计，没在玩的取消勾选就行。' 32 44 700 22 $f10 $C.Sub))
+    $p2.Controls.Add((New-Lbl '选 .minecraft 或网易版目录（里面要有 versions）；自动找到的已勾上，不想统计的取消勾选。' 32 44 700 22 $f10 $C.Sub))
 
     $lblGameState = New-Lbl '' 32 74 700 24 $f10 $C.Text
     $p2.Controls.Add($lblGameState)
@@ -1029,7 +1051,9 @@ function Show-Ui {
         $script:GameTextToPath = @{}
         $lstGame.Items.Clear()
         foreach ($g in $gameDirs) {
-            $text = $g + '  （' + (Get-InstCount $g) + ' 个实例）'
+            $nt = ''
+            if (Test-NeteaseDir $g) { $nt = ' · 网易版' }
+            $text = $g + '  （' + (Get-InstCount $g) + ' 个实例' + $nt + '）'
             $script:GameTextToPath[$text] = $g
             [void]$lstGame.Items.Add($text, $true)
         }
@@ -1177,7 +1201,9 @@ function Show-Ui {
             if ($script:GameTextToPath[$t] -eq $p) { $dup = $true; break }
         }
         if (-not $dup) {
-            $text = $p + '  （' + $n + ' 个实例）'
+            $nt = ''
+            if (Test-NeteaseDir $p) { $nt = ' · 网易版' }
+            $text = $p + '  （' + $n + ' 个实例' + $nt + '）'
             $script:GameTextToPath[$text] = $p
             [void]$lstGame.Items.Add($text, $true)
         }

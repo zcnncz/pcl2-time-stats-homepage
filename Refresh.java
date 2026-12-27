@@ -198,7 +198,8 @@ public class Refresh {
     /** 收集所有游戏根目录：--mc 优先，其次 config 的 game=，都没有才从 PCL 推。 */
     static List<Path> mcRoots() {
         for (Path p : CLI_MC_DIRS) addRoot(p, "命令行指定");
-        for (String s : configValues("game")) {
+        List<String> cfgGames = configValues("game");
+        for (String s : cfgGames) {
             try { addRoot(Paths.get(s), "安装时记录"); } catch (Exception ignore) { }
         }
         // 一条都没配上（或配的都失效了）才去问 PCL
@@ -211,6 +212,8 @@ public class Refresh {
                 if (sibling != null && Files.isDirectory(sibling)) addRoot(sibling, who + " 旁边的 .minecraft");
             }
         }
+        // 完全没配游戏目录时，顺手认一下各盘根目录下的网易版位置
+        if (cfgGames.isEmpty()) addNeteaseRoots("网易版常见位置");
         return ROOTS;
     }
 
@@ -222,6 +225,83 @@ public class Refresh {
             ROOTS.add(p);
             log("游戏目录：" + p + "（" + why + "）");
         } catch (Exception ignore) { }
+    }
+
+    /**
+     * 网易版目录：<盘>:\netease_minecraft_neoforge 或 <盘>:\MCLDownload\Game\.minecraft。
+     * 这两种目录的 logs / saves 都在根目录、不分版本共享，实例是 versions 下的版本目录。
+     */
+    static boolean isNeteaseRoot(Path p) {
+        if (p == null) return false;
+        String s = p.toAbsolutePath().normalize().toString().replace('\\', '/').toLowerCase(Locale.ROOT);
+        return s.endsWith("/netease_minecraft_neoforge") || s.endsWith("/mcldownload/game/.minecraft");
+    }
+
+    static boolean isNeteaseKey(String rk) {
+        if (rk == null || rk.isEmpty()) return false;
+        try { return isNeteaseRoot(Paths.get(rk)); } catch (Exception e) { return false; }
+    }
+
+    /** 扫每个盘根目录下的网易版常见位置，有 versions 才算游戏目录。 */
+    static void addNeteaseRoots(String why) {
+        try {
+            for (File drv : File.listRoots()) {
+                Path r = drv.toPath();
+                addRoot(r.resolve("netease_minecraft_neoforge"), why);
+                addRoot(r.resolve("MCLDownload").resolve("Game").resolve(".minecraft"), why);
+            }
+        } catch (Exception ignore) { }
+    }
+
+    /** 网易版日志里出现 versions\<版本> 或 --version <版本> 就认它；认不出返回空串。 */
+    static String neteaseVersionOf(String txt, List<Path> instDirs) {
+        if (txt == null || txt.isEmpty() || instDirs.isEmpty()) return "";
+        Matcher m = Pattern.compile("(?i)versions[\\\\/]+([^\\\\/\\s\"']+)").matcher(txt);
+        while (m.find()) {
+            String v = m.group(1);
+            for (Path d : instDirs) {
+                String n = d.getFileName().toString();
+                if (n.equalsIgnoreCase(v)) return n;
+            }
+        }
+        Matcher m2 = Pattern.compile("--version[,= ]+([^\\s,\\]]+)").matcher(txt);
+        while (m2.find()) {
+            String v = m2.group(1);
+            for (Path d : instDirs) {
+                String n = d.getFileName().toString();
+                if (n.equalsIgnoreCase(v)) return n;
+            }
+        }
+        return "";
+    }
+
+    /** 网易版默认版本：取 versions 里最近修改的那个目录名（共享存档/无版本日志兜底用）。 */
+    static String neteaseDefaultVersion(List<Path> instDirs) {
+        String best = "";
+        long bestT = -1;
+        for (Path d : instDirs) {
+            try {
+                long t = Files.getLastModifiedTime(d).toMillis();
+                if (t > bestT) { bestT = t; best = d.getFileName().toString(); }
+            } catch (Exception ignore) { }
+        }
+        if (best.isEmpty() && !instDirs.isEmpty()) best = instDirs.get(0).getFileName().toString();
+        return best;
+    }
+
+    static String readGz(Path f) {
+        try (GZIPInputStream gz = new GZIPInputStream(Files.newInputStream(f))) {
+            return new String(readAll(gz), UTF8);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** 网易版目录的短名：带盘符，多个盘都有网易版时能分清。 */
+    static String neteaseTag(Path root) {
+        String abs = root.toAbsolutePath().normalize().toString();
+        if (abs.length() >= 2 && abs.charAt(1) == ':') return "网易版 " + Character.toUpperCase(abs.charAt(0)) + ":";
+        return "网易版";
     }
 
     /** 从某个 PCL / PCL CE 的配置读出它正在用的 .minecraft（Setup.ini 或 config.v1.yml）。 */
@@ -269,6 +349,7 @@ public class Refresh {
     }
 
     static String baseLabel(Path root) {
+        if (isNeteaseRoot(root)) return neteaseTag(root);
         String name = root.getFileName() == null ? "Minecraft" : root.getFileName().toString();
         if (name.startsWith(".") && root.getParent() != null && root.getParent().getFileName() != null) {
             name = root.getParent().getFileName().toString();   // .minecraft → 上一层目录名
@@ -279,8 +360,9 @@ public class Refresh {
     /** 实例显示名：只有一个目录就原样；多个目录且重名时前面加目录短名。 */
     static String instLabel(String rk, String name) {
         String base = name == null ? "" : name;
-        if (ROOTS.size() <= 1) return base;
-        if (DUP_INST.contains(base)) return ROOT_ALIAS.getOrDefault(rk, "?") + " · " + base;
+        if (ROOTS.size() > 1 && DUP_INST.contains(base)) return ROOT_ALIAS.getOrDefault(rk, "?") + " · " + base;
+        // 网易版的版本名后面标「（网易版）」，一眼能看出来
+        if (isNeteaseKey(rk) && !"网易版".equals(base)) return base + "（网易版）";
         return base;
     }
 
@@ -655,11 +737,16 @@ public class Refresh {
 
         for (Path root : ROOTS) {
             String rk = rootKey(root);
-            for (Path inst : listDirs(root.resolve("versions"))) {
-                String instName = inst.getFileName().toString();
-                Path logDir = inst.resolve("logs");
+            boolean netease = isNeteaseRoot(root);
+            List<Path> instDirs = listDirs(root.resolve("versions"));
+            String netSaveVer = "";
 
-                // 1) 会话日志（.log.gz，解析首尾时间戳）
+            // 网易版：logs / saves 都在根目录、所有版本共享。日志里写了版本路径就归到那个版本；
+            // 认不出版本就归到「网易版」这个兜底名。共享存档挂在最近玩过的版本上（只挂一次，避免重复计数）。
+            if (netease) {
+                String defVer = neteaseDefaultVersion(instDirs);
+                Path logDir = root.resolve("logs");
+                List<Sess> netSess = new ArrayList<>();
                 if (Files.isDirectory(logDir)) {
                     List<Path> files;
                     try (Stream<Path> s = Files.list(logDir)) {
@@ -671,13 +758,12 @@ public class Refresh {
                     }
                     for (Path f : files) {
                         String n = f.getFileName().toString();
-                        if (known.contains(rk + "|" + instName + "|" + n)) continue;
-                        String txt;
-                        try (GZIPInputStream gz = new GZIPInputStream(Files.newInputStream(f))) {
-                            txt = new String(readAll(gz), UTF8);
-                        } catch (Exception e) {
-                            continue;
-                        }
+                        String txt = readGz(f);
+                        if (txt == null) continue;
+                        String ver = neteaseVersionOf(txt, instDirs);
+                        String instName = ver.isEmpty() ? "网易版" : ver;
+                        String key = rk + "|" + instName + "|" + n;
+                        if (known.contains(key)) continue;
                         int[] t = parseTimes(txt);
                         Sess s = new Sess();
                         s.r = rk;
@@ -688,8 +774,78 @@ public class Refresh {
                         s.e = t == null ? null : t[1];
                         s.sec = sessionSec(s.s, s.e);
                         idx.add(s);
-                        known.add(rk + "|" + instName + "|" + n);
+                        known.add(key);
                         added++;
+                        netSess.add(s);
+                    }
+                    try {
+                        Path lp = logDir.resolve("latest.log");
+                        if (Files.exists(lp)) {
+                            String txt = readText(lp);
+                            String ver = neteaseVersionOf(txt, instDirs);
+                            String instName = ver.isEmpty() ? "网易版" : ver;
+                            int[] t = parseTimes(txt);
+                            int sec = sessionSec(t == null ? null : t[0], t == null ? null : t[1]);
+                            if (sec > 0) {
+                                Sess s = new Sess();
+                                s.r = rk;
+                                s.i = instName;
+                                s.d = dayKey(Files.getLastModifiedTime(lp).toMillis());
+                                s.s = t[0];
+                                s.e = t[1];
+                                s.sec = sec;
+                                s.live = true;
+                                liveSessions.add(s);
+                                netSess.add(s);
+                            }
+                        }
+                    } catch (Exception ignore) { }
+                }
+                String bestKey = "";
+                for (Sess s : netSess) {
+                    if (s.i == null || "网易版".equals(s.i)) continue;
+                    String k = s.d + pad(s.s == null ? 0 : s.s / 3600);
+                    if (netSaveVer.isEmpty() || k.compareTo(bestKey) > 0) {
+                        bestKey = k;
+                        netSaveVer = s.i;
+                    }
+                }
+                if (netSaveVer.isEmpty()) netSaveVer = defVer;
+            }
+
+            for (Path inst : instDirs) {
+                String instName = inst.getFileName().toString();
+                if (!netease) {
+                    Path logDir = inst.resolve("logs");
+
+                    // 1) 会话日志（.log.gz，解析首尾时间戳）
+                    if (Files.isDirectory(logDir)) {
+                        List<Path> files;
+                        try (Stream<Path> s = Files.list(logDir)) {
+                            files = s.filter(p -> p.getFileName().toString().matches("\\d{4}-\\d{2}-\\d{2}-\\d+\\.log\\.gz"))
+                                    .sorted(Comparator.comparing(p -> p.getFileName().toString()))
+                                    .collect(Collectors.toList());
+                        } catch (Exception e) {
+                            files = new ArrayList<>();
+                        }
+                        for (Path f : files) {
+                            String n = f.getFileName().toString();
+                            if (known.contains(rk + "|" + instName + "|" + n)) continue;
+                            String txt = readGz(f);
+                            if (txt == null) continue;
+                            int[] t = parseTimes(txt);
+                            Sess s = new Sess();
+                            s.r = rk;
+                            s.i = instName;
+                            s.f = n;
+                            s.d = n.substring(0, 10);
+                            s.s = t == null ? null : t[0];
+                            s.e = t == null ? null : t[1];
+                            s.sec = sessionSec(s.s, s.e);
+                            idx.add(s);
+                            known.add(rk + "|" + instName + "|" + n);
+                            added++;
+                        }
                     }
                 }
 
@@ -697,29 +853,33 @@ public class Refresh {
                 InstStat st = new InstStat();
                 st.name = instName;
                 st.root = rk;
-                st.saves = savesOf(inst);
+                if (netease) st.saves = instName.equals(netSaveVer) ? savesOf(root) : new ArrayList<>();
+                else st.saves = savesOf(inst);
                 instStats.add(st);
 
-                // 3) latest.log：还在进行 / 最近一次还没归档的会话（现算，不进索引）
-                try {
-                    Path lp = logDir.resolve("latest.log");
-                    if (Files.exists(lp)) {
-                        String txt = readText(lp);
-                        int[] t = parseTimes(txt);
-                        int sec = sessionSec(t == null ? null : t[0], t == null ? null : t[1]);
-                        if (sec > 0) {
-                            Sess s = new Sess();
-                            s.r = rk;
-                            s.i = instName;
-                            s.d = dayKey(Files.getLastModifiedTime(lp).toMillis());
-                            s.s = t[0];
-                            s.e = t[1];
-                            s.sec = sec;
-                            s.live = true;
-                            liveSessions.add(s);
+                // 3) latest.log：还在进行 / 最近一次还没归档的会话（现算，不进索引）—— 网易版在上面统一处理
+                if (!netease) {
+                    Path logDir = inst.resolve("logs");
+                    try {
+                        Path lp = logDir.resolve("latest.log");
+                        if (Files.exists(lp)) {
+                            String txt = readText(lp);
+                            int[] t = parseTimes(txt);
+                            int sec = sessionSec(t == null ? null : t[0], t == null ? null : t[1]);
+                            if (sec > 0) {
+                                Sess s = new Sess();
+                                s.r = rk;
+                                s.i = instName;
+                                s.d = dayKey(Files.getLastModifiedTime(lp).toMillis());
+                                s.s = t[0];
+                                s.e = t[1];
+                                s.sec = sec;
+                                s.live = true;
+                                liveSessions.add(s);
+                            }
                         }
-                    }
-                } catch (Exception ignore) { }
+                    } catch (Exception ignore) { }
+                }
             }
         }
 
@@ -832,6 +992,7 @@ public class Refresh {
                 r.removed = true;
                 continue;
             }
+            if (isNeteaseKey(r.root) && "网易版".equals(r.name)) continue;   // 网易版里没有版本信息的日志归到它，不算已移除
             try {
                 r.removed = !Files.isDirectory(Paths.get(r.root).resolve("versions").resolve(r.name));
             } catch (Exception e) {
@@ -841,8 +1002,10 @@ public class Refresh {
         st.instRows.sort((a, b) -> Double.compare(Math.max(b.sec, b.stat), Math.max(a.sec, a.stat)));
 
         // 最近启动的实例：只挑 PCL 当前游戏目录里、versions 文件夹还在的，主页上点一下就能启动
-        if (!ROOTS.isEmpty()) {
-            Path pclRoot = ROOTS.get(0);
+        // 网易版目录不在 PCL 的游戏列表里，不能点一下就启动，跳过它找第一个普通目录
+        Path pclRoot = null;
+        for (Path r : ROOTS) if (!isNeteaseRoot(r)) { pclRoot = r; break; }
+        if (pclRoot != null) {
             String pk = rootKey(pclRoot);
             List<Sess> desc = new ArrayList<>(allSessions);
             desc.sort((a, b) -> {
@@ -932,7 +1095,7 @@ public class Refresh {
         L.add("            <local:MyButton Grid.Column=\"1\" Height=\"34\" Margin=\"4,0,4,0\" Text=\"刷新主页\" EventType=\"刷新主页\" EventData=\"\" ToolTip=\"统计算完后点这个，让 PCL 重新读取数字\" />");
         // 完整面板用默认浏览器打开：PCL CE 的「打开文件」不会走 shell 关联（直接 Process.Start 文件会报 193 不是可执行程序），
         // 改成「explorer.exe|"文件"」的「程序|参数」写法，由 explorer 走默认程序打开 html，原版 PCL2 和 CE 都能用
-        String explorer = (System.getenv("SystemRoot") != null ? System.getenv("SystemRoot") : "C:////Windows") + "\\explorer.exe";
+        String explorer = (System.getenv("SystemRoot") != null ? System.getenv("SystemRoot") : "C:\\Windows") + "\\explorer.exe";
         L.add("            <local:MyButton Grid.Column=\"2\" Height=\"34\" Margin=\"4,0,0,0\" Text=\"完整面板\" EventType=\"打开文件\" EventData=\""
                 + esc(explorer + "|\"" + PANEL + "\"") + "\" ToolTip=\"打开日历热力图 / 每实例 / 每存档明细（本地网页，用默认浏览器打开）\" />");
         L.add("        </Grid>");

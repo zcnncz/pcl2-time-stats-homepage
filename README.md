@@ -12,9 +12,10 @@
 
 - **零常驻**：只有一个短命进程，算完就走，完成后台干净
 - **只用系统 Java**：要求 Java 17 或更高，不需要 Node、Python 或任何额外运行时
-- **数据全在本地**：读的是 `versions/<实例>/logs/*.log.gz` 和 `saves/<存档>/stats/*.json`
+- **数据全在本地**：读的是 `versions/<实例>/logs/*.log.gz` 和 `saves/<存档>/stats/*.json`（网易版目录读根目录共享的 `logs` / `saves`）
 - **删掉的实例仍留史**：会话索引留了底，实例删了榜单上还在，并标注「（已移除）」
 - **支持多个游戏目录**：正式服 `.minecraft`、测试服、移动硬盘上的整合包……勾几个就统计几个，数字合并成一份
+- **支持网易版**：自动检测盘根目录下的 `netease_minecraft_neoforge` 和 `MCLDownload\Game\.minecraft`；里面的每个版本都会在榜单标注「（网易版）」
 - **支持多个 PCL / 原版与社区版**：原版 PCL2 和 PCL 社区版（PCL CE）都支持；装了不止一份（或同一目录同时用了原版和 CE）也没关系，每个 PCL 的主页都会写一张卡片
 - **顺手快捷启动**：主页列出最近玩过的实例，点一下直接启动，不用回版本列表
 - **换电脑能跑**：路径全部自动识别，不写死盘符和用户名
@@ -47,7 +48,7 @@ PCL 主页上的统计卡片：
 1. 下载 zip 解压到任意位置（别在压缩包里直接双击，会缺文件）
 2. 双击 **`安装.vbs`**（就在解压出来的第一层），打开向导后跟着点「下一步」就行：
    - **① 找到 PCL（必须）**：自动列出找到的 PCL 数据目录并勾上（原版 PCL2 认 `Setup.ini`，PCL CE 认 `config.v1.yml`）；**找不到不会让你继续**，点「浏览 PCL 文件夹…」手动选（里面有 `Setup.ini` 或 `config.v1.yml` 的那个文件夹），或者先打开一次 PCL 再点「重新检测」
-   - **② 选游戏目录**：自动列出 `.minecraft` 并勾上；多个目录都会合并统计，不想统计的取消勾选，也可以「添加 .minecraft…」手动加、「移除选中」删掉
+   - **② 选游戏目录**：自动列出 `.minecraft` 和网易版目录（`<盘>:\netease_minecraft_neoforge`、`<盘>:\MCLDownload\Game\.minecraft`）并勾上，网易版会标出来；多个目录都会合并统计，不想统计的取消勾选，也可以「添加 .minecraft…」手动加、「移除选中」删掉
    - **③ 安装选项**：Java 运行时（17+，没找到可以点「下载 Java 21」）、三个勾选项（默认全勾）、安装位置。安装位置默认是**第一个 PCL 目录上一层**的 `MCPlaytimeTracker\data`（PCL 在 `D:\yx\mc\PCL` 就落在 `D:\yx\mc\MCPlaytimeTracker\data`）；运行文件（jar / vbs / 模板）、配置、统计产物、原主页备份和安装日志都装到这里，装完这一个目录就是完整的一套，可以单独拷走；解压出来的临时目录装完就能删。想放别处改一下就行，原来的 `sessions.json` 会自动复制过去
    - **④ 开始安装**：自动统计一次并写入 PCL 主页，完成后点「完成」即可
 3. 三个勾选项（默认全勾）：
@@ -121,7 +122,7 @@ pcl=E:\PCL2
 
 1. **Java**：本目录 `javaw.exe` → `JAVA_HOME` → 系统 PATH → PCL 自己的 Java 清单（`%APPDATA%\PCL\config.json`）→ 扫常见安装位置 → 游戏目录的 `runtime`
 2. **PCL 数据目录**：读桌面 / 公共桌面 / 开始菜单 / 任务栏的快捷方式，取 `.lnk` 的目标 exe，再按「exe 同目录有配置文件（`Setup.ini` 或 `config.v1.yml`）→ 下级子目录有 → 上一级有」推出；PCL CE 的数据目录就是 exe 同级的 `PCL` 文件夹
-3. **游戏目录**：从 PCL 的 `Setup.ini`（或 PCL CE 的 `config.v1.yml`）读 `LaunchFolderSelect`（支持 `$.minecraft\` 这种相对写法），也找 `.minecraft` 常见位置。**不依赖 PCL**，手动指到任意 `.minecraft` 都能用
+3. **游戏目录**：从 PCL 的 `Setup.ini`（或 PCL CE 的 `config.v1.yml`）读 `LaunchFolderSelect`（支持 `$.minecraft\` 这种相对写法），也找 `.minecraft` 常见位置，以及每个盘的网易版目录（`<盘>:\netease_minecraft_neoforge`、`<盘>:\MCLDownload\Game\.minecraft`）。**不依赖 PCL**，手动指到任意 `.minecraft` 都能用
 
 配置里的路径失效时（JDK 升级、目录被挪走），`refresh.vbs` 会自动回退到现场检测，不用重装。
 
