@@ -175,6 +175,24 @@ function Test-PclDataDir([string]$dir) {
     return $false
 }
 
+# 这个 PCL 数据目录里装的是什么：PCL2（Setup.ini）/ PCL CE（config.v1.yml）/ 两个都有
+function Get-PclKind([string]$dir) {
+    if (-not $dir) { return '' }
+    $pcl2 = Test-Path -LiteralPath (Join-Path $dir 'Setup.ini')
+    $ce = Test-Path -LiteralPath (Join-Path $dir 'config.v1.yml')
+    if ($pcl2 -and $ce) { return 'PCL2 + PCL CE' }
+    if ($pcl2) { return 'PCL2' }
+    if ($ce) { return 'PCL CE' }
+    return ''
+}
+
+# PCL 列表里显示的一行：路径 +（类型）
+function Get-PclDirLabel([string]$dir) {
+    $kind = Get-PclKind $dir
+    if ($kind) { return $dir + '  （' + $kind + '）' }
+    return $dir
+}
+
 function Get-LnkFiles([string]$dir, [int]$depth) {
     $out = New-Object System.Collections.ArrayList
     if (-not $dir -or -not (Test-Path -LiteralPath $dir) -or $depth -lt 0) { return $out }
@@ -741,7 +759,7 @@ function Show-Check {
 
     Write-Host '=== PCL ==='
     if ($pclDirs.Count -eq 0) { Write-Host '  （没找到：本工具必须配合 PCL2 使用）' }
-    foreach ($p in $pclDirs) { Write-Host ('  ' + $p.Dir + '   exe=' + $p.Exe + '   [' + $p.Source + ']') }
+    foreach ($p in $pclDirs) { Write-Host ('  ' + $p.Dir + '   [' + (Get-PclKind $p.Dir) + ']   exe=' + $p.Exe + '   [' + $p.Source + ']') }
 
     Write-Host '=== 游戏目录 ==='
     if ($gameDirs.Count -eq 0) { Write-Host '  （没找到）' }
@@ -884,7 +902,7 @@ function Show-Ui {
 
     # ---------- 第 1 页：找到 PCL2 ----------
     $p1.Controls.Add((New-Lbl '先确认你的 PCL' 32 10 696 32 $f16b $C.Text))
-    $p1.Controls.Add((New-Lbl '先把 PCL 找到：原版 PCL2 和社区版 PCL CE 都支持；下面自动找到的已勾上，没有就点右边手动选。' 32 44 700 22 $f10 $C.Sub))
+    $p1.Controls.Add((New-Lbl '先找到 PCL：原版 PCL2 和社区版 PCL CE 都支持，列表会标出类型；自动找到的已勾上，没有就点右边手动选。' 32 44 700 22 $f10 $C.Sub))
 
     $lblPclState = New-Lbl '' 32 74 700 24 $f10 $C.Text
     $p1.Controls.Add($lblPclState)
@@ -1073,8 +1091,13 @@ function Show-Ui {
         else { $gameDirs = @(Find-GameDirs) }
         $javaList = @(Find-JavaCandidates -GameDirs $gameDirs)
 
+        $script:PclTextToPath = @{}
         $lstPcl.Items.Clear()
-        foreach ($p in $pclDirs) { [void]$lstPcl.Items.Add($p.Dir, $true) }
+        foreach ($p in $pclDirs) {
+            $text = Get-PclDirLabel $p.Dir
+            $script:PclTextToPath[$text] = $p.Dir
+            [void]$lstPcl.Items.Add($text, $true)
+        }
         if ($pclDirs.Count -gt 0) {
             $lblPclState.Text = '✓ 已找到 ' + $pclDirs.Count + ' 个 PCL 数据目录，默认都勾上了。'
             $lblPclState.ForeColor = $C.Ok
@@ -1189,10 +1212,22 @@ function Show-Ui {
             $lblPclState.ForeColor = $C.Err
             return
         }
-        if (-not $lstPcl.Items.Contains($p)) { [void]$lstPcl.Items.Add($p, $true) }
-        $lblPclState.Text = '✓ 已加入：' + $p + '（现在勾选了 ' + $lstPcl.CheckedItems.Count + ' 个 PCL）'
+        $kind = Get-PclKind $p
+        $dup = $false
+        foreach ($t in $script:PclTextToPath.Keys) {
+            if ($script:PclTextToPath[$t] -eq $p) { $dup = $true; break }
+        }
+        if (-not $dup) {
+            $text = Get-PclDirLabel $p
+            $script:PclTextToPath[$text] = $p
+            [void]$lstPcl.Items.Add($text, $true)
+        }
+        $lblPclState.Text = '✓ 已加入：' + $p + '（' + $kind + '，现在勾选了 ' + $lstPcl.CheckedItems.Count + ' 个 PCL）'
         $lblPclState.ForeColor = $C.Ok
-        $pclPaths = @($lstPcl.CheckedItems | ForEach-Object { [string]$_ })
+        $pclPaths = @()
+        foreach ($t in $lstPcl.CheckedItems) {
+            if ($script:PclTextToPath.ContainsKey([string]$t)) { $pclPaths += $script:PclTextToPath[[string]$t] }
+        }
         $newDefault = Get-DefaultDataDir $pclPaths
         $cur = $tbData.Text.Trim()
         if (-not $cur -or $cur -eq $script:LastDefaultData) { $tbData.Text = $newDefault }
@@ -1206,7 +1241,9 @@ function Show-Ui {
             $lblPclState.ForeColor = $C.Err
             return
         }
+        $item = [string]$lstPcl.Items[$i]
         $lstPcl.Items.RemoveAt($i)
+        if ($script:PclTextToPath.ContainsKey($item)) { $script:PclTextToPath.Remove($item) }
         if ($lstPcl.CheckedItems.Count -gt 0) {
             $lblPclState.Text = '✓ 已移除一个，还剩 ' + $lstPcl.CheckedItems.Count + ' 个 PCL。'
             $lblPclState.ForeColor = $C.Ok
@@ -1327,7 +1364,9 @@ function Show-Ui {
             if ($script:GameTextToPath.ContainsKey([string]$t)) { $games += $script:GameTextToPath[[string]$t] }
         }
         $pcls = @()
-        foreach ($t in $lstPcl.CheckedItems) { $pcls += [string]$t }
+        foreach ($t in $lstPcl.CheckedItems) {
+            if ($script:PclTextToPath.ContainsKey([string]$t)) { $pcls += $script:PclTextToPath[[string]$t] }
+        }
         $data = $tbData.Text.Trim()
 
         $script:OptReplace = $cbReplace.Checked

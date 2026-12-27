@@ -48,7 +48,7 @@ PCL 主页上的统计卡片：
 
 1. 下载 zip 解压到任意位置（别在压缩包里直接双击，会缺文件）
 2. 双击 **`安装.vbs`**（就在解压出来的第一层），打开向导后跟着点「下一步」就行：
-   - **① 找到 PCL（必须）**：自动列出找到的 PCL 数据目录并勾上（原版 PCL2 认 `Setup.ini`，PCL CE 认 `config.v1.yml`）；**找不到不会让你继续**，点「浏览 PCL 文件夹…」手动选（里面有 `Setup.ini` 或 `config.v1.yml` 的那个文件夹），或者先打开一次 PCL 再点「重新检测」
+   - **① 找到 PCL（必须）**：自动列出找到的 PCL 数据目录并勾上（原版 PCL2 认 `Setup.ini`，PCL CE 认 `config.v1.yml`），每行会标出它是 PCL2、PCL CE 还是两者都有（`PCL2 + PCL CE`）；**找不到不会让你继续**，点「浏览 PCL 文件夹…」手动选（里面有 `Setup.ini` 或 `config.v1.yml` 的那个文件夹），或者先打开一次 PCL 再点「重新检测」
    - **② 选游戏目录**：自动列出 `.minecraft` 和网易版目录（`<盘>:\netease_minecraft_neoforge`、`<盘>:\MCLDownload\Game\.minecraft`）并勾上；列表里会标出「网易版」「未隔离」「部分隔离」，手动添加的目录也一样；多个目录都会合并统计，不想统计的取消勾选，也可以「添加 .minecraft…」手动加、「移除选中」删掉
    - **③ 安装选项**：Java 运行时（17+，没找到可以点「下载 Java 21」）、三个勾选项（默认全勾）、安装位置。安装位置默认是**第一个 PCL 目录上一层**的 `MCPlaytimeTracker\data`（PCL 在 `D:\yx\mc\PCL` 就落在 `D:\yx\mc\MCPlaytimeTracker\data`）；运行文件（jar / vbs / 模板）、配置、统计产物、原主页备份和安装日志都装到这里，装完这一个目录就是完整的一套，可以单独拷走；解压出来的临时目录装完就能删。想放别处改一下就行，原来的 `sessions.json` 会自动复制过去
    - **④ 开始安装**：自动统计一次并写入 PCL 主页，完成后点「完成」即可
