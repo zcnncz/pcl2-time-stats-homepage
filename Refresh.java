@@ -129,7 +129,7 @@ public class Refresh {
             try { addPclDir(Paths.get(s), "安装时记录"); } catch (Exception ignore) { }
         }
 
-        // 2) 没配置才就地扫：脚本上级目录里带 Setup.ini 的都算，扫出几个接几个
+        // 2) 没配置才就地扫：脚本上级目录里有 Setup.ini（PCL2）或 config.v1.yml（PCL CE）的都算
         if (PCL_DIRS.isEmpty()) {
             List<Path> bases = new ArrayList<>();
             Path up = DIR.getParent();
@@ -138,7 +138,7 @@ public class Refresh {
             List<Path> withExe = new ArrayList<>(), plain = new ArrayList<>();
             for (Path base : bases) {
                 for (Path d : listDirs(base)) {
-                    if (!Files.exists(d.resolve("Setup.ini"))) continue;
+                    if (!hasPclConfig(d)) continue;
                     if (containsPath(withExe, d) || containsPath(plain, d)) continue;
                     boolean hasExe = false;
                     try (Stream<Path> f = Files.list(d)) {
@@ -155,7 +155,7 @@ public class Refresh {
                 if (home == null) home = System.getProperty("user.home");
                 for (String rel : new String[]{"Desktop\\PCL", "Desktop\\PCL2", "AppData\\Roaming\\PCL"}) {
                     Path dir = Paths.get(home, rel);
-                    if (Files.isDirectory(dir) && Files.exists(dir.resolve("Setup.ini"))) addPclDir(dir, "常见位置");
+                    if (Files.isDirectory(dir) && hasPclConfig(dir)) addPclDir(dir, "常见位置");
                 }
             }
         }
@@ -164,16 +164,21 @@ public class Refresh {
         return res;
     }
 
-    /** 校验并登记一个 PCL 目录；传的是程序目录（Setup.ini 在子目录里）也认。 */
+    /** PCL2 原版配置是 Setup.ini；PCL CE 配置是数据目录里的 config.v1.yml（主页同样读 Custom.xaml）。 */
+    static boolean hasPclConfig(Path dir) {
+        return Files.exists(dir.resolve("Setup.ini")) || Files.exists(dir.resolve("config.v1.yml"));
+    }
+
+    /** 校验并登记一个 PCL 数据目录；传的是程序目录（配置文件在子目录里）也认。 */
     static void addPclDir(Path dir, String why) {
         if (dir == null) return;
         try {
             if (!Files.isDirectory(dir)) return;
             Path real = dir;
-            if (!Files.exists(real.resolve("Setup.ini"))) {
+            if (!hasPclConfig(real)) {
                 Path alt = null;
                 for (Path sub : listDirs(real)) {
-                    if (Files.exists(sub.resolve("Setup.ini"))) { alt = sub; break; }
+                    if (hasPclConfig(sub)) { alt = sub; break; }
                 }
                 if (alt == null) return;
                 real = alt;
@@ -219,28 +224,29 @@ public class Refresh {
         } catch (Exception ignore) { }
     }
 
-    /** 从某个 PCL 的 Setup.ini 读出它正在用的 .minecraft。 */
+    /** 从某个 PCL / PCL CE 的配置读出它正在用的 .minecraft（Setup.ini 或 config.v1.yml）。 */
     static Path gameFromPcl(Path pcl) {
-        try {
-            String txt = readText(pcl.resolve("Setup.ini"));
-            if (txt == null) return null;
-            Matcher m = Pattern.compile("(?m)^\\s*LaunchFolderSelect\\s*[:=]\\s*\"?([^\\r\\n\"]+)\"?").matcher(txt);
-            if (!m.find()) return null;
-            String p = m.group(1).trim().replaceAll("\\\\+$", "");
-            if (p.isEmpty()) return null;
-            Path cand;
-            if (p.charAt(0) == '$') {
-                // PCL 的 "$.minecraft" 相对写法，相对于 PCL 数据目录的上一层
-                Path base = pcl.getParent();
-                if (base == null) return null;
-                cand = base.resolve(p.substring(1).replaceFirst("^[\\\\/]+", ""));
-            } else {
-                cand = Paths.get(p);
-            }
-            return Files.exists(cand) ? cand : null;
-        } catch (Exception e) {
-            return null;
+        for (String cfg : new String[]{"Setup.ini", "config.v1.yml"}) {
+            try {
+                String txt = readText(pcl.resolve(cfg));
+                if (txt == null) continue;
+                Matcher m = Pattern.compile("(?m)^\\s*LaunchFolderSelect\\s*[:=]\\s*\"?([^\\r\\n\"]+)\"?").matcher(txt);
+                if (!m.find()) continue;
+                String p = m.group(1).trim().replaceAll("\\\\+$", "");
+                if (p.isEmpty()) continue;
+                Path cand;
+                if (p.charAt(0) == '$') {
+                    // PCL 的 "$.minecraft" 相对写法，相对于 PCL 数据目录的上一层
+                    Path base = pcl.getParent();
+                    if (base == null) continue;
+                    cand = base.resolve(p.substring(1).replaceFirst("^[\\\\/]+", ""));
+                } else {
+                    cand = Paths.get(p);
+                }
+                if (Files.exists(cand)) return cand;
+            } catch (Exception ignore) { }
         }
+        return null;
     }
 
     /** 根目录的稳定标识：绝对路径小写。索引里靠它区分「同名实例属于哪个目录」。 */
@@ -603,7 +609,7 @@ public class Refresh {
     static void run(long t0) throws Exception {
         mcRoots();
         if (ROOTS.isEmpty()) {
-            log("✗ 找不到 Minecraft 根目录（config.ini 没配，PCL 的 Setup.ini 里也没读到）");
+            log("✗ 找不到 Minecraft 根目录（config.ini 没配，PCL 的配置文件里也没读到）");
             System.exit(1);
             return;
         }

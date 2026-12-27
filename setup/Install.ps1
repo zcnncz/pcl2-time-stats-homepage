@@ -165,7 +165,15 @@ function Find-JavaCandidates {
     return @($result | Sort-Object -Property @{ Expression = { $_.Major }; Descending = $true })
 }
 
-# ---------------- PCL ----------------
+# ---------------- PCL / PCL CE ----------------
+
+# PCL2 原版数据目录里有 Setup.ini；PCL CE 数据目录里有 config.v1.yml（主页同名 Custom.xaml）。
+function Test-PclDataDir([string]$dir) {
+    if (-not $dir) { return $false }
+    if (Test-Path -LiteralPath (Join-Path $dir 'Setup.ini')) { return $true }
+    if (Test-Path -LiteralPath (Join-Path $dir 'config.v1.yml')) { return $true }
+    return $false
+}
 
 function Get-LnkFiles([string]$dir, [int]$depth) {
     $out = New-Object System.Collections.ArrayList
@@ -188,16 +196,16 @@ function Get-PclDirFromExe([string]$exe) {
     if (-not $exe) { return '' }
     $d = Split-Path -Parent $exe
     if (-not $d -or -not (Test-Path -LiteralPath $d)) { return '' }
-    if (Test-Path -LiteralPath (Join-Path $d 'Setup.ini')) { return $d }
+    if (Test-PclDataDir $d) { return $d }
     if ($d.Length -gt 3) {
         try {
             foreach ($s in @(Get-ChildItem -LiteralPath $d -Directory -ErrorAction SilentlyContinue)) {
-                if (Test-Path -LiteralPath (Join-Path $s.FullName 'Setup.ini')) { return $s.FullName }
+                if (Test-PclDataDir $s.FullName) { return $s.FullName }
             }
         } catch { }
     }
     $up = Split-Path -Parent $d
-    if ($up -and (Test-Path -LiteralPath (Join-Path $up 'Setup.ini'))) { return $up }
+    if ($up -and (Test-PclDataDir $up)) { return $up }
     return ''
 }
 
@@ -249,7 +257,7 @@ function Find-PclDirs {
     }
     foreach ($g in $guess) {
         if (-not $g) { continue }
-        if (-not (Test-Path -LiteralPath (Join-Path $g 'Setup.ini'))) { continue }
+        if (-not (Test-PclDataDir $g)) { continue }
         $key = $g.ToLower()
         if ($seen.ContainsKey($key)) { continue }
         $seen[$key] = 1
@@ -265,24 +273,26 @@ function Find-PclDirs {
 
 function Get-GameFromPcl([string]$pcl) {
     if (-not $pcl) { return '' }
-    $ini = Join-Path $pcl 'Setup.ini'
-    if (-not (Test-Path -LiteralPath $ini)) { return '' }
-    $line = ''
-    try {
-        $line = @(Get-Content -LiteralPath $ini -Encoding UTF8 -ErrorAction Stop | Where-Object { $_ -match '^\s*LaunchFolderSelect\s*[:=]' }) | Select-Object -First 1
-    } catch {
-        try { $line = @(Get-Content -LiteralPath $ini -ErrorAction Stop | Where-Object { $_ -match '^\s*LaunchFolderSelect\s*[:=]' }) | Select-Object -First 1 } catch { }
+    foreach ($name in @('Setup.ini', 'config.v1.yml')) {
+        $ini = Join-Path $pcl $name
+        if (-not (Test-Path -LiteralPath $ini)) { continue }
+        $line = ''
+        try {
+            $line = @(Get-Content -LiteralPath $ini -Encoding UTF8 -ErrorAction Stop | Where-Object { $_ -match '^\s*LaunchFolderSelect\s*[:=]' }) | Select-Object -First 1
+        } catch {
+            try { $line = @(Get-Content -LiteralPath $ini -ErrorAction Stop | Where-Object { $_ -match '^\s*LaunchFolderSelect\s*[:=]' }) | Select-Object -First 1 } catch { }
+        }
+        if (-not $line) { continue }
+        $v = ($line -replace '^\s*LaunchFolderSelect\s*[:=]\s*', '').Trim().Trim('"').TrimEnd('\')
+        if (-not $v) { continue }
+        if ($v.StartsWith('$')) {
+            $rest = $v.Substring(1).TrimStart('\', '/')
+            $base = Split-Path -Parent $pcl
+            if (-not $base) { continue }
+            $v = Join-Path $base $rest
+        }
+        if (Test-Path -LiteralPath $v) { return $v }
     }
-    if (-not $line) { return '' }
-    $v = ($line -replace '^\s*LaunchFolderSelect\s*[:=]\s*', '').Trim().Trim('"').TrimEnd('\')
-    if (-not $v) { return '' }
-    if ($v.StartsWith('$')) {
-        $rest = $v.Substring(1).TrimStart('\', '/')
-        $base = Split-Path -Parent $pcl
-        if (-not $base) { return '' }
-        $v = Join-Path $base $rest
-    }
-    if (Test-Path -LiteralPath $v) { return $v }
     return ''
 }
 
@@ -428,46 +438,80 @@ function Get-DefaultDataDir([string[]]$pcls) {
 }
 
 function Set-PclLocalHomepage([string]$pcl, [string]$backupDir) {
-    # 把 PCL 的 Setup.ini 里 UiCustomType 改成 1（自定义主页来源 = 读取本地文件），其余行原样保留
-    $ini = Join-Path $pcl 'Setup.ini'
-    if (-not (Test-Path -LiteralPath $ini)) { return '找不到 Setup.ini：' + $pcl }
-    try {
-        $lines = [System.IO.File]::ReadAllLines($ini, [System.Text.Encoding]::UTF8)
-    } catch { return '读取 Setup.ini 失败：' + $_.Exception.Message }
-
-    $found = $false
-    $changed = $false
-    $out = New-Object System.Collections.ArrayList
-    foreach ($ln in $lines) {
-        if ($ln -match '^\s*UiCustomType\s*:') {
-            $found = $true
-            if ($ln.Trim() -ne 'UiCustomType:1') { $changed = $true }
-            [void]$out.Add('UiCustomType:1')
-        } else {
-            [void]$out.Add($ln)
-        }
+    # 把主页来源改成「读取本地文件」（UiCustomType 1），其余行原样保留：
+    #   PCL2 原版用 Setup.ini（UiCustomType:1）；PCL CE 用数据目录里的 config.v1.yml（YAML：UiCustomType: 1）
+    # 同一目录里两个文件都在（同时装了原版和 CE）就都改。
+    $targets = @()
+    foreach ($name in @('Setup.ini', 'config.v1.yml')) {
+        $f = Join-Path $pcl $name
+        if (Test-Path -LiteralPath $f) { $targets += $f }
     }
-    if (-not $found) { [void]$out.Add('UiCustomType:1'); $changed = $true }
-    if (-not $changed) {
-        Log ('PCL 主页来源已经是「读取本地文件」，无需修改：' + $pcl)
-        return 'UNCHANGED'
-    }
+    if ($targets.Count -eq 0) { return '找不到 Setup.ini（PCL2）或 config.v1.yml（PCL CE）：' + $pcl }
 
-    if ($backupDir) {
+    $changed = 0
+    $errMsg = ''
+    foreach ($ini in $targets) {
+        $leafName = Split-Path -Leaf $ini
+        $isYml = ($leafName -like '*.yml')
+        if ($isYml) { $newLine = 'UiCustomType: 1' } else { $newLine = 'UiCustomType:1' }
         try {
-            if (-not (Test-Path -LiteralPath $backupDir)) { [void](New-Item -ItemType Directory -Path $backupDir -Force) }
-            $leaf = Split-Path -Leaf $pcl
-            if (-not $leaf) { $leaf = 'PCL' }
-            $bak = Join-Path $backupDir ('Setup_' + $leaf + '_' + (Get-Date -Format 'yyyyMMdd_HHmmss') + '.ini')
-            Copy-Item -LiteralPath $ini -Destination $bak -Force
-            Log ('已备份 Setup.ini → ' + $bak)
-        } catch { Log ('⚠ 备份 Setup.ini 失败：' + $_.Exception.Message) }
+            $text = [System.IO.File]::ReadAllText($ini, [System.Text.Encoding]::UTF8)
+        } catch {
+            $errMsg = ('读取 ' + $leafName + ' 失败：' + $_.Exception.Message)
+            Log ('⚠ ' + $errMsg)
+            continue
+        }
+        $hasBom = ($text.Length -gt 0 -and [int]$text[0] -eq 0xFEFF)
+        if ($hasBom) { $text = $text.Substring(1) }
+        $text = $text -replace "[\r\n]+$", ''
+        $lines = @($text -split "`r?`n")
+
+        $found = $false
+        $fileChanged = $false
+        $out = New-Object System.Collections.ArrayList
+        foreach ($ln in $lines) {
+            if ($ln -match '^(\s*)UiCustomType\s*:') {
+                $indent = $Matches[1]
+                $found = $true
+                if ($ln -notmatch '^\s*UiCustomType\s*:\s*1\s*$') { $fileChanged = $true }
+                [void]$out.Add($indent + $newLine)
+            } else {
+                [void]$out.Add($ln)
+            }
+        }
+        if (-not $found) { [void]$out.Add($newLine); $fileChanged = $true }
+        if (-not $fileChanged) {
+            Log ('PCL 主页来源已经是「读取本地文件」，无需修改：' + $ini)
+            continue
+        }
+
+        if ($backupDir) {
+            try {
+                if (-not (Test-Path -LiteralPath $backupDir)) { [void](New-Item -ItemType Directory -Path $backupDir -Force) }
+                $leaf = Split-Path -Leaf $pcl
+                if (-not $leaf) { $leaf = 'PCL' }
+                if ($isYml) {
+                    $bak = Join-Path $backupDir ('Config_' + $leaf + '_' + (Get-Date -Format 'yyyyMMdd_HHmmss') + '.yml')
+                } else {
+                    $bak = Join-Path $backupDir ('Setup_' + $leaf + '_' + (Get-Date -Format 'yyyyMMdd_HHmmss') + '.ini')
+                }
+                Copy-Item -LiteralPath $ini -Destination $bak -Force
+                Log ('已备份 ' + $leafName + ' → ' + $bak)
+            } catch { Log ('⚠ 备份 ' + $leafName + ' 失败：' + $_.Exception.Message) }
+        }
+        try {
+            $enc = New-Object System.Text.UTF8Encoding($hasBom)
+            [System.IO.File]::WriteAllLines($ini, [string[]]$out.ToArray(), $enc)
+        } catch {
+            $errMsg = ('写入 ' + $leafName + ' 失败：' + $_.Exception.Message)
+            Log ('⚠ ' + $errMsg)
+            continue
+        }
+        Log ('已把 PCL 主页来源切到「读取本地文件」（' + $newLine + '）：' + $ini)
+        $changed++
     }
-    try {
-        $enc = New-Object System.Text.UTF8Encoding($false)
-        [System.IO.File]::WriteAllLines($ini, [string[]]$out.ToArray(), $enc)
-    } catch { return '写入 Setup.ini 失败：' + $_.Exception.Message }
-    Log ('已把 PCL 主页来源切到「读取本地文件」（UiCustomType:1）：' + $pcl)
+    if ($errMsg) { return $errMsg }
+    if ($changed -eq 0) { return 'UNCHANGED' }
     return ''
 }
 
@@ -495,7 +539,7 @@ function Invoke-Install([string]$java, [string[]]$games, [string[]]$pcls, [strin
         }
     }
     foreach ($pcl in $pcls) {
-        if (-not (Test-Path -LiteralPath (Join-Path $pcl 'Setup.ini'))) { return 'PCL 目录里没有 Setup.ini：' + $pcl }
+        if (-not (Test-PclDataDir $pcl)) { return 'PCL 数据目录里没有 Setup.ini（PCL2）或 config.v1.yml（PCL CE）：' + $pcl }
     }
 
     foreach ($game in $games) {
@@ -730,7 +774,7 @@ function Show-Ui {
 
     $lblHead = New-Lbl 'PCL2 时间统计主页' 28 10 500 36 $f16b ([System.Drawing.Color]::White)
     $header.Controls.Add($lblHead)
-    $lblHeadSub = New-Lbl '安装向导 · 把 Minecraft 的游玩时长统计写进 PCL 2 的首页' 28 46 700 22 $f9 ([System.Drawing.Color]::FromArgb(148, 163, 184))
+    $lblHeadSub = New-Lbl '安装向导 · 把 Minecraft 的游玩时长统计写进 PCL 的首页' 28 46 700 22 $f9 ([System.Drawing.Color]::FromArgb(148, 163, 184))
     $header.Controls.Add($lblHeadSub)
 
     # 步骤条
@@ -776,8 +820,8 @@ function Show-Ui {
     $p4.Visible = $false
 
     # ---------- 第 1 页：找到 PCL2 ----------
-    $p1.Controls.Add((New-Lbl '先确认你的 PCL 2' 32 10 696 32 $f16b $C.Text))
-    $p1.Controls.Add((New-Lbl '这个工具把统计写进 PCL 2 的首页，所以电脑上必须先找到 PCL 2（原版 PCL2；社区版 PCLCE 暂不支持）。下面是自动找到的，没有就手动选一下。' 32 44 700 22 $f10 $C.Sub))
+    $p1.Controls.Add((New-Lbl '先确认你的 PCL' 32 10 696 32 $f16b $C.Text))
+    $p1.Controls.Add((New-Lbl '先把 PCL 找到：原版 PCL2 和社区版 PCL CE 都支持；下面自动找到的已勾上，没有就点右边手动选。' 32 44 700 22 $f10 $C.Sub))
 
     $lblPclState = New-Lbl '' 32 74 700 24 $f10 $C.Text
     $p1.Controls.Add($lblPclState)
@@ -802,7 +846,7 @@ function Show-Ui {
     $btnPclRedetect.Location = New-Object System.Drawing.Point(604, 188)
     $p1.Controls.Add($btnPclRedetect)
 
-    $p1.Controls.Add((New-Lbl "找不到 PCL？先打开一次 PCL 2，再回来点「重新检测」，通常就能自动找到。`r`n还是不行：右键桌面上的 PCL 快捷方式 →「打开文件所在的位置」，那个文件夹里能看到 Setup.ini，回来点「浏览 PCL 文件夹…」选它。" 32 280 708 52 $f9 $C.Muted))
+    $p1.Controls.Add((New-Lbl "找不到 PCL？先打开一次 PCL（PCL2 或 PCL CE），再回来点「重新检测」，通常就能自动找到。`r`n还是不行：右键桌面上的 PCL 快捷方式 →「打开文件所在的位置」，那个文件夹（或它旁边的 PCL 文件夹）里能看到 Setup.ini 或 config.v1.yml，回来点「浏览 PCL 文件夹…」选它。" 32 276 708 64 $f9 $C.Muted))
 
     # ---------- 第 2 页：选游戏目录 ----------
     $p2.Controls.Add((New-Lbl '选择 Minecraft 游戏目录' 32 10 696 32 $f16b $C.Text))
@@ -968,10 +1012,10 @@ function Show-Ui {
         $lstPcl.Items.Clear()
         foreach ($p in $pclDirs) { [void]$lstPcl.Items.Add($p.Dir, $true) }
         if ($pclDirs.Count -gt 0) {
-            $lblPclState.Text = '✓ 已找到 ' + $pclDirs.Count + ' 个 PCL 2，默认都勾上了。'
+            $lblPclState.Text = '✓ 已找到 ' + $pclDirs.Count + ' 个 PCL 数据目录，默认都勾上了。'
             $lblPclState.ForeColor = $C.Ok
         } else {
-            $lblPclState.Text = '没有找到 PCL 2。请点右边的「浏览 PCL 文件夹…」手动选择，或先打开一次 PCL 2 再点「重新检测」。'
+            $lblPclState.Text = '没有找到 PCL（PCL2 / PCL CE）。请点右边的「浏览 PCL 文件夹…」手动选择，或先打开一次 PCL 再点「重新检测」。'
             $lblPclState.ForeColor = $C.Err
         }
 
@@ -1018,7 +1062,7 @@ function Show-Ui {
         $n = $script:WizStep
         if ($n -eq 0) {
             if ($lstPcl.CheckedItems.Count -eq 0) {
-                $lblPclState.Text = '✗ 必须先找到并勾选一个 PCL 2 才能继续。没有的话点「浏览 PCL 文件夹…」手动选。'
+                $lblPclState.Text = '✗ 必须先找到并勾选一个 PCL（PCL2 或 PCL CE）才能继续。没有的话点「浏览 PCL 文件夹…」手动选。'
                 $lblPclState.ForeColor = $C.Err
                 return
             }
@@ -1068,11 +1112,11 @@ function Show-Ui {
 
     $btnPclAdd.Add_Click({
         $dlg = New-Object System.Windows.Forms.FolderBrowserDialog
-        $dlg.Description = '选择 PCL 2 所在的文件夹（里面要有 Setup.ini）'
+        $dlg.Description = '选择 PCL 数据目录（里面有 Setup.ini 或 config.v1.yml）'
         if ($dlg.ShowDialog() -ne 'OK') { return }
         $p = $dlg.SelectedPath.TrimEnd('\')
-        if (-not (Test-Path -LiteralPath (Join-Path $p 'Setup.ini'))) {
-            $lblPclState.Text = '✗ 这个文件夹里没有 Setup.ini，不像是 PCL 的文件夹。请重新选（里面要有 Setup.ini）。'
+        if (-not (Test-PclDataDir $p)) {
+            $lblPclState.Text = '✗ 这个文件夹里没有 Setup.ini 或 config.v1.yml，不像是 PCL 的文件夹。请重新选（里面有 Setup.ini 或 config.v1.yml）。'
             $lblPclState.ForeColor = $C.Err
             return
         }
@@ -1098,7 +1142,7 @@ function Show-Ui {
             $lblPclState.Text = '✓ 已移除一个，还剩 ' + $lstPcl.CheckedItems.Count + ' 个 PCL。'
             $lblPclState.ForeColor = $C.Ok
         } else {
-            $lblPclState.Text = '✗ 还没有可用的 PCL，必须找到并勾选 PCL 2 才能继续。'
+            $lblPclState.Text = '✗ 还没有可用的 PCL，必须找到并勾选 PCL 才能继续。'
             $lblPclState.ForeColor = $C.Err
         }
     })
@@ -1250,7 +1294,7 @@ function Show-Ui {
             if ($msg) { $logBox.AppendText("`r`n" + $msg + "`r`n") }
             $lblInstallTitle.Text = '安装完成！'
             $lblInstallTitle.ForeColor = $C.Ok
-            $lblInstallSub.Text = '现在打开 PCL 2，主页上就能看到统计卡片了。如果 PCL 现在还开着，请关掉再重新打开一次才能看到。'
+            $lblInstallSub.Text = '现在打开 PCL，主页上就能看到统计卡片了。如果 PCL 现在还开着，请关掉再重新打开一次才能看到。'
             $lblInstallSub.ForeColor = $C.Sub
             $btnOpenDir.Visible = $true
             $btnNext.Enabled = $true

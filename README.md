@@ -15,7 +15,7 @@
 - **数据全在本地**：读的是 `versions/<实例>/logs/*.log.gz` 和 `saves/<存档>/stats/*.json`
 - **删掉的实例仍留史**：会话索引留了底，实例删了榜单上还在，并标注「（已移除）」
 - **支持多个游戏目录**：正式服 `.minecraft`、测试服、移动硬盘上的整合包……勾几个就统计几个，数字合并成一份
-- **支持多个 PCL**：PCL2 装了不止一份（或同时用 PCL2 和别的版本）也没关系，每个 PCL 的主页都会写一张卡片
+- **支持多个 PCL / 原版与社区版**：原版 PCL2 和 PCL 社区版（PCL CE）都支持；装了不止一份（或同一目录同时用了原版和 CE）也没关系，每个 PCL 的主页都会写一张卡片
 - **顺手快捷启动**：主页列出最近玩过的实例，点一下直接启动，不用回版本列表
 - **换电脑能跑**：路径全部自动识别，不写死盘符和用户名
 
@@ -36,7 +36,7 @@ PCL 主页上的统计卡片：
 
 - Windows
 - **Java 17 或更高**（玩 MC 的电脑基本都有；`javaw` 在 PATH 里就行）
-- **PCL2（必须）**：需要支持 XAML 自定义主页的版本（使用 `Setup.ini` 的原版 PCL2；社区版 PCLCE 暂不支持）。安装器会先帮你找到 PCL2，**没找到不允许继续安装**
+- **PCL2 或 PCL 社区版（PCL CE）（必须）**：需要支持 XAML 自定义主页的版本。安装器会先帮你找到 PCL 数据目录，**没找到不允许继续安装**
 
 > 只用 PCL 自带下载的 Java 8 的人，得另外装一个 17/21 来跑统计。安装器里点「下载 Java 21」会打开下载页；Java 8 专用兼容版以后再单独出。
 
@@ -44,18 +44,18 @@ PCL 主页上的统计卡片：
 
 > **小提示**
 > - 自动识别还不完善，把 PCL 的快捷方式放在桌面可以 100% 被识别到。
-> - 安装器默认会勾选「把 PCL 主页来源自动切到『读取本地文件』」，自动改 `Setup.ini` 的 `UiCustomType`（原文件备份到安装目录的 `备份` 里）；不想让它动 PCL 设置就取消勾选，装完在 PCL「设置 → 个性化 → 主页」里手动选「读取本地文件」。
+> - 安装器默认会勾选「把 PCL 主页来源自动切到『读取本地文件』」，自动改 `Setup.ini`（原版 PCL2）或 `config.v1.yml`（PCL CE）里的 `UiCustomType`（原文件备份到安装目录的 `备份` 里）；不想让它动 PCL 设置就取消勾选，装完在 PCL「设置 → 个性化 → 主页」里手动选「读取本地文件」。
 
 1. 下载 zip 解压到任意位置（别在压缩包里直接双击，会缺文件）
 2. 双击 **`安装.vbs`**（就在解压出来的第一层），打开向导后跟着点「下一步」就行：
-   - **① 找到 PCL2（必须）**：自动列出找到的 PCL2 并勾上；**找不到不会让你继续**，点「浏览 PCL 文件夹…」手动选（里面有 `Setup.ini` 的那个文件夹），或者先打开一次 PCL2 再点「重新检测」
+   - **① 找到 PCL（必须）**：自动列出找到的 PCL 数据目录并勾上（原版 PCL2 认 `Setup.ini`，PCL CE 认 `config.v1.yml`）；**找不到不会让你继续**，点「浏览 PCL 文件夹…」手动选（里面有 `Setup.ini` 或 `config.v1.yml` 的那个文件夹），或者先打开一次 PCL 再点「重新检测」
    - **② 选游戏目录**：自动列出 `.minecraft` 并勾上；多个目录都会合并统计，不想统计的取消勾选，也可以「添加 .minecraft…」手动加、「移除选中」删掉
    - **③ 安装选项**：Java 运行时（17+，没找到可以点「下载 Java 21」）、三个勾选项（默认全勾）、安装位置。安装位置默认是**第一个 PCL 目录上一层**的 `MCPlaytimeTracker\data`（PCL 在 `D:\yx\mc\PCL` 就落在 `D:\yx\mc\MCPlaytimeTracker\data`）；运行文件（jar / vbs / 模板）、配置、统计产物、原主页备份和安装日志都装到这里，装完这一个目录就是完整的一套，可以单独拷走；解压出来的临时目录装完就能删。想放别处改一下就行，原来的 `sessions.json` 会自动复制过去
    - **④ 开始安装**：自动统计一次并写入 PCL 主页，完成后点「完成」即可
 3. 三个勾选项（默认全勾）：
    - **把统计卡片写进 PCL 主页**：写 `Custom.xaml`，原文件先备份
    - **装完立刻统计一次**：不必再手动点【更新统计】
-   - **把 PCL 主页来源自动切到「读取本地文件」**：改每个 PCL 的 `Setup.ini`（`UiCustomType:1`），原文件备份到安装目录 `备份\Setup_<PCL目录名>_<时间>.ini`；如果 PCL 正开着，装完要重开才生效
+   - **把 PCL 主页来源自动切到「读取本地文件」**：改每个 PCL 的 `Setup.ini`（`UiCustomType:1`）或 PCL CE 的 `config.v1.yml`（`UiCustomType: 1`），原文件备份到安装目录：`备份\Setup_<PCL目录名>_<时间>.ini` / `备份\Config_<PCL目录名>_<时间>.yml`；如果 PCL 正开着，装完要重开才生效
 
 安装器做六件事：把运行文件装进安装目录、写 `config.ini`、备份原来的 `Custom.xaml`、跑一次统计、把主页接进 PCL、按勾选切换 PCL 主页来源。
 环境只在安装时检测一次，之后 `refresh.vbs` 直接读配置，不再重复扫描。
@@ -95,7 +95,7 @@ pcl=E:\PCL2
 | 文件 | 作用 |
 |---|---|
 | `安装.vbs` | 双击开始安装（隐藏控制台，调起安装界面） |
-| `Install.ps1` | 安装器本体：四步向导界面（找到 PCL2 → 选游戏目录 → 安装选项 → 安装）、检测环境、写配置 |
+| `Install.ps1` | 安装器本体：四步向导界面（找到 PCL2 / PCL CE → 选游戏目录 → 安装选项 → 安装）、检测环境、写配置 |
 | `使用说明.txt` | 给第一次用的人看的几句话 |
 | `README.md` / `LICENSE` | 说明与许可证 |
 | `setup\` | 安装源：`refresh.jar`、`refresh.vbs`、`PCL主页.tpl.xaml`、`panel.tpl.html` |
@@ -122,8 +122,8 @@ pcl=E:\PCL2
 安装时检测一次，结果写进 `config.ini`，之后直接读（目前识别还不完善，有待改进）：
 
 1. **Java**：本目录 `javaw.exe` → `JAVA_HOME` → 系统 PATH → PCL 自己的 Java 清单（`%APPDATA%\PCL\config.json`）→ 扫常见安装位置 → 游戏目录的 `runtime`
-2. **PCL 数据目录**：读桌面 / 公共桌面 / 开始菜单 / 任务栏的快捷方式，取 `.lnk` 的目标 exe，再按「exe 同目录有 Setup.ini → 下级子目录有 → 上一级有」推出
-3. **游戏目录**：从 PCL 的 `Setup.ini` 读 `LaunchFolderSelect`（支持 `$.minecraft\` 这种相对写法），也找 `.minecraft` 常见位置。**不依赖 PCL**，手动指到任意 `.minecraft` 都能用
+2. **PCL 数据目录**：读桌面 / 公共桌面 / 开始菜单 / 任务栏的快捷方式，取 `.lnk` 的目标 exe，再按「exe 同目录有配置文件（`Setup.ini` 或 `config.v1.yml`）→ 下级子目录有 → 上一级有」推出；PCL CE 的数据目录就是 exe 同级的 `PCL` 文件夹
+3. **游戏目录**：从 PCL 的 `Setup.ini`（或 PCL CE 的 `config.v1.yml`）读 `LaunchFolderSelect`（支持 `$.minecraft\` 这种相对写法），也找 `.minecraft` 常见位置。**不依赖 PCL**，手动指到任意 `.minecraft` 都能用
 
 配置里的路径失效时（JDK 升级、目录被挪走），`refresh.vbs` 会自动回退到现场检测，不用重装。
 
@@ -144,15 +144,15 @@ pcl=E:\PCL2
 ## 回退 / 卸载
 
 - **恢复原来的主页**：安装时会把原 `Custom.xaml` 备份到安装目录下的 `备份\Custom_*.xaml`，覆盖回 PCL 的 `Custom.xaml` 即可；内容相同的备份不会重复存
-- **恢复原来的 PCL 设置**：如果勾了自动切换，原 `Setup.ini` 备份在安装目录 `备份\Setup_<PCL目录名>_<时间>.ini`，覆盖回去即可；也可以直接在 `Setup.ini` 里改 `UiCustomType` 的值
+- **恢复原来的 PCL 设置**：如果勾了自动切换，原 `Setup.ini` 备份在 `备份\Setup_<PCL目录名>_<时间>.ini`、PCL CE 的原 `config.v1.yml` 备份在 `备份\Config_<PCL目录名>_<时间>.yml`，覆盖回去即可；也可以直接改 `Setup.ini` 的 `UiCustomType` 或 `config.v1.yml` 的 `UiCustomType`
 - **彻底卸载**：删掉 `MCPlaytimeTracker` 整个文件夹（不改注册表、不装服务、不留其他东西）
 
 ## 已知限制
 
 - **需要 Java 17+**。用 PCL 内置下载的 Java 8 跑不起来（class 版本不兼容），Java 8 兼容版后续单独提供
-- **暂不支持 PCL 社区版（PCLCE）**，它的配置格式是 JSON 而不是 `Setup.ini`
+- **PCL 社区版（PCL CE）**：主页位置和原版一样（数据目录里的 `Custom.xaml`），区别只是主页来源开关写在数据目录的 `config.v1.yml` 里（`UiCustomType: 1`），安装器会自动处理
 - 只支持 Windows
-- **没有 PCL2 装不了**：安装器必须找到 PCL2（并勾选）才能进入下一步
+- **没有 PCL 装不了**：安装器必须先找到 PCL 数据目录（原版 PCL2 或 PCL CE，并勾选）才能进入下一步
 
 ## 重新编译
 
