@@ -253,30 +253,36 @@ public class Refresh {
         } catch (Exception ignore) { }
     }
 
-    /** 网易版日志里出现 versions\<版本> 或 --version <版本> 就认它；认不出返回空串。 */
-    static String neteaseVersionOf(String txt, List<Path> instDirs) {
+    /**
+     * 从日志内容里认版本名（必须能在 versions 目录里找到才算）：
+     * 网易/NeoForge 的 versions\<版本> 路径、启动参数 --version、26.x 的 App version、
+     * Fabric 的 Loading Minecraft <版本>、Forge 的 --fml.mcVersion 等都覆盖。
+     */
+    static String versionFromLog(String txt, List<Path> instDirs) {
         if (txt == null || txt.isEmpty() || instDirs.isEmpty()) return "";
-        Matcher m = Pattern.compile("(?i)versions[\\\\/]+([^\\\\/\\s\"']+)").matcher(txt);
-        while (m.find()) {
-            String v = m.group(1);
-            for (Path d : instDirs) {
-                String n = d.getFileName().toString();
-                if (n.equalsIgnoreCase(v)) return n;
-            }
-        }
-        Matcher m2 = Pattern.compile("--version[,= ]+([^\\s,\\]]+)").matcher(txt);
-        while (m2.find()) {
-            String v = m2.group(1);
-            for (Path d : instDirs) {
-                String n = d.getFileName().toString();
-                if (n.equalsIgnoreCase(v)) return n;
+        String[] pats = {
+            "(?i)versions[\\\\/]+([^\\\\/\\s\"']+)",
+            "--version[,=\\s]+([^\\s,\\]]+)",
+            "(?i)App version:\\s*([^\\s,;]+)",
+            "(?i)Loading Minecraft\\s+([^\\s,;]+)",
+            "--fml\\.mcVersion[,=\\s]+([^\\s,\\]]+)",
+            "(?i)Minecraft\\s+([0-9][0-9A-Za-z.\\-_+]*)"
+        };
+        for (String p : pats) {
+            Matcher m = Pattern.compile(p).matcher(txt);
+            while (m.find()) {
+                String v = m.group(1);
+                for (Path d : instDirs) {
+                    String n = d.getFileName().toString();
+                    if (n.equalsIgnoreCase(v)) return n;
+                }
             }
         }
         return "";
     }
 
     /** 网易版默认版本：取 versions 里最近修改的那个目录名（共享存档/无版本日志兜底用）。 */
-    static String neteaseDefaultVersion(List<Path> instDirs) {
+    static String defaultVersionName(List<Path> instDirs) {
         String best = "";
         long bestT = -1;
         for (Path d : instDirs) {
@@ -739,14 +745,90 @@ public class Refresh {
             String rk = rootKey(root);
             boolean netease = isNeteaseRoot(root);
             List<Path> instDirs = listDirs(root.resolve("versions"));
-            String netSaveVer = "";
+            String sharedSaveVer = "";
 
-            // 网易版：logs / saves 都在根目录、所有版本共享。日志里写了版本路径就归到那个版本；
-            // 认不出版本就归到「网易版」这个兜底名。共享存档挂在最近玩过的版本上（只挂一次，避免重复计数）。
-            if (netease) {
-                String defVer = neteaseDefaultVersion(instDirs);
-                Path logDir = root.resolve("logs");
-                List<Sess> netSess = new ArrayList<>();
+            // 根目录 logs：网易版、没开版本隔离的版本都把日志写在这里（所有版本共用一个 logs）。
+            // 能按日志内容认出是哪个版本就归给它；认不出：网易版归「网易版」，普通目录归「未隔离」。
+            Path rootLogDir = root.resolve("logs");
+            List<Sess> rootSess = new ArrayList<>();
+            if (Files.isDirectory(rootLogDir)) {
+                List<Path> files;
+                try (Stream<Path> s = Files.list(rootLogDir)) {
+                    files = s.filter(p -> p.getFileName().toString().matches("\\d{4}-\\d{2}-\\d{2}-\\d+\\.log\\.gz"))
+                            .sorted(Comparator.comparing(p -> p.getFileName().toString()))
+                            .collect(Collectors.toList());
+                } catch (Exception e) {
+                    files = new ArrayList<>();
+                }
+                for (Path f : files) {
+                    String n = f.getFileName().toString();
+                    String txt = readGz(f);
+                    if (txt == null) continue;
+                    String ver = versionFromLog(txt, instDirs);
+                    String instName = !ver.isEmpty() ? ver : (netease ? "网易版" : "未隔离");
+                    // 普通目录根 logs 的文件名加前缀，避免和版本隔离目录里同名日志撞索引键
+                    String fk = netease ? n : ("root:" + n);
+                    String key = rk + "|" + instName + "|" + fk;
+                    if (known.contains(key)) continue;
+                    int[] t = parseTimes(txt);
+                    Sess s = new Sess();
+                    s.r = rk;
+                    s.i = instName;
+                    s.f = fk;
+                    s.d = n.substring(0, 10);
+                    s.s = t == null ? null : t[0];
+                    s.e = t == null ? null : t[1];
+                    s.sec = sessionSec(s.s, s.e);
+                    idx.add(s);
+                    known.add(key);
+                    added++;
+                    rootSess.add(s);
+                }
+                try {
+                    Path lp = rootLogDir.resolve("latest.log");
+                    if (Files.exists(lp)) {
+                        String txt = readText(lp);
+                        String ver = versionFromLog(txt, instDirs);
+                        String instName = !ver.isEmpty() ? ver : (netease ? "网易版" : "未隔离");
+                        int[] t = parseTimes(txt);
+                        int sec = sessionSec(t == null ? null : t[0], t == null ? null : t[1]);
+                        if (sec > 0) {
+                            Sess s = new Sess();
+                            s.r = rk;
+                            s.i = instName;
+                            s.d = dayKey(Files.getLastModifiedTime(lp).toMillis());
+                            s.s = t[0];
+                            s.e = t[1];
+                            s.sec = sec;
+                            s.live = true;
+                            liveSessions.add(s);
+                            rootSess.add(s);
+                        }
+                    }
+                } catch (Exception ignore) { }
+            }
+
+            // 根目录 saves 是共享存档（没开隔离的版本在用）：挂到根日志里最近玩过的版本，
+            // 只挂一次（免得每个版本都算一遍）；没有根日志就挂到默认版本（versions 里最近修改的那个）
+            String bestKey = "";
+            for (Sess s : rootSess) {
+                if (s.i == null || "网易版".equals(s.i) || "未隔离".equals(s.i)) continue;
+                boolean real = false;
+                for (Path d : instDirs) if (d.getFileName().toString().equals(s.i)) { real = true; break; }
+                if (!real) continue;
+                String k = s.d + pad(s.s == null ? 0 : s.s / 3600);
+                if (sharedSaveVer.isEmpty() || k.compareTo(bestKey) > 0) {
+                    bestKey = k;
+                    sharedSaveVer = s.i;
+                }
+            }
+            if (sharedSaveVer.isEmpty()) sharedSaveVer = defaultVersionName(instDirs);
+
+            for (Path inst : instDirs) {
+                String instName = inst.getFileName().toString();
+                Path logDir = inst.resolve("logs");
+
+                // 1) 版本隔离的会话日志（.log.gz，解析首尾时间戳）
                 if (Files.isDirectory(logDir)) {
                     List<Path> files;
                     try (Stream<Path> s = Files.list(logDir)) {
@@ -758,12 +840,9 @@ public class Refresh {
                     }
                     for (Path f : files) {
                         String n = f.getFileName().toString();
+                        if (known.contains(rk + "|" + instName + "|" + n)) continue;
                         String txt = readGz(f);
                         if (txt == null) continue;
-                        String ver = neteaseVersionOf(txt, instDirs);
-                        String instName = ver.isEmpty() ? "网易版" : ver;
-                        String key = rk + "|" + instName + "|" + n;
-                        if (known.contains(key)) continue;
                         int[] t = parseTimes(txt);
                         Sess s = new Sess();
                         s.r = rk;
@@ -774,112 +853,39 @@ public class Refresh {
                         s.e = t == null ? null : t[1];
                         s.sec = sessionSec(s.s, s.e);
                         idx.add(s);
-                        known.add(key);
+                        known.add(rk + "|" + instName + "|" + n);
                         added++;
-                        netSess.add(s);
-                    }
-                    try {
-                        Path lp = logDir.resolve("latest.log");
-                        if (Files.exists(lp)) {
-                            String txt = readText(lp);
-                            String ver = neteaseVersionOf(txt, instDirs);
-                            String instName = ver.isEmpty() ? "网易版" : ver;
-                            int[] t = parseTimes(txt);
-                            int sec = sessionSec(t == null ? null : t[0], t == null ? null : t[1]);
-                            if (sec > 0) {
-                                Sess s = new Sess();
-                                s.r = rk;
-                                s.i = instName;
-                                s.d = dayKey(Files.getLastModifiedTime(lp).toMillis());
-                                s.s = t[0];
-                                s.e = t[1];
-                                s.sec = sec;
-                                s.live = true;
-                                liveSessions.add(s);
-                                netSess.add(s);
-                            }
-                        }
-                    } catch (Exception ignore) { }
-                }
-                String bestKey = "";
-                for (Sess s : netSess) {
-                    if (s.i == null || "网易版".equals(s.i)) continue;
-                    String k = s.d + pad(s.s == null ? 0 : s.s / 3600);
-                    if (netSaveVer.isEmpty() || k.compareTo(bestKey) > 0) {
-                        bestKey = k;
-                        netSaveVer = s.i;
-                    }
-                }
-                if (netSaveVer.isEmpty()) netSaveVer = defVer;
-            }
-
-            for (Path inst : instDirs) {
-                String instName = inst.getFileName().toString();
-                if (!netease) {
-                    Path logDir = inst.resolve("logs");
-
-                    // 1) 会话日志（.log.gz，解析首尾时间戳）
-                    if (Files.isDirectory(logDir)) {
-                        List<Path> files;
-                        try (Stream<Path> s = Files.list(logDir)) {
-                            files = s.filter(p -> p.getFileName().toString().matches("\\d{4}-\\d{2}-\\d{2}-\\d+\\.log\\.gz"))
-                                    .sorted(Comparator.comparing(p -> p.getFileName().toString()))
-                                    .collect(Collectors.toList());
-                        } catch (Exception e) {
-                            files = new ArrayList<>();
-                        }
-                        for (Path f : files) {
-                            String n = f.getFileName().toString();
-                            if (known.contains(rk + "|" + instName + "|" + n)) continue;
-                            String txt = readGz(f);
-                            if (txt == null) continue;
-                            int[] t = parseTimes(txt);
-                            Sess s = new Sess();
-                            s.r = rk;
-                            s.i = instName;
-                            s.f = n;
-                            s.d = n.substring(0, 10);
-                            s.s = t == null ? null : t[0];
-                            s.e = t == null ? null : t[1];
-                            s.sec = sessionSec(s.s, s.e);
-                            idx.add(s);
-                            known.add(rk + "|" + instName + "|" + n);
-                            added++;
-                        }
                     }
                 }
 
-                // 2) 存档统计（累计，每次重读）
+                // 2) 存档统计（累计，每次重读）：版本自己的 saves（隔离）+ 根目录共享 saves（挂给 sharedSaveVer）
                 InstStat st = new InstStat();
                 st.name = instName;
                 st.root = rk;
-                if (netease) st.saves = instName.equals(netSaveVer) ? savesOf(root) : new ArrayList<>();
-                else st.saves = savesOf(inst);
+                st.saves = savesOf(inst);
+                if (instName.equals(sharedSaveVer)) st.saves.addAll(savesOf(root));
                 instStats.add(st);
 
-                // 3) latest.log：还在进行 / 最近一次还没归档的会话（现算，不进索引）—— 网易版在上面统一处理
-                if (!netease) {
-                    Path logDir = inst.resolve("logs");
-                    try {
-                        Path lp = logDir.resolve("latest.log");
-                        if (Files.exists(lp)) {
-                            String txt = readText(lp);
-                            int[] t = parseTimes(txt);
-                            int sec = sessionSec(t == null ? null : t[0], t == null ? null : t[1]);
-                            if (sec > 0) {
-                                Sess s = new Sess();
-                                s.r = rk;
-                                s.i = instName;
-                                s.d = dayKey(Files.getLastModifiedTime(lp).toMillis());
-                                s.s = t[0];
-                                s.e = t[1];
-                                s.sec = sec;
-                                s.live = true;
-                                liveSessions.add(s);
-                            }
+                // 3) 版本目录里的 latest.log：隔离版本的当前会话（现算，不进索引）
+                try {
+                    Path lp = logDir.resolve("latest.log");
+                    if (Files.exists(lp)) {
+                        String txt = readText(lp);
+                        int[] t = parseTimes(txt);
+                        int sec = sessionSec(t == null ? null : t[0], t == null ? null : t[1]);
+                        if (sec > 0) {
+                            Sess s = new Sess();
+                            s.r = rk;
+                            s.i = instName;
+                            s.d = dayKey(Files.getLastModifiedTime(lp).toMillis());
+                            s.s = t[0];
+                            s.e = t[1];
+                            s.sec = sec;
+                            s.live = true;
+                            liveSessions.add(s);
                         }
-                    } catch (Exception ignore) { }
-                }
+                    }
+                } catch (Exception ignore) { }
             }
         }
 
@@ -992,7 +998,7 @@ public class Refresh {
                 r.removed = true;
                 continue;
             }
-            if (isNeteaseKey(r.root) && "网易版".equals(r.name)) continue;   // 网易版里没有版本信息的日志归到它，不算已移除
+            if ("未隔离".equals(r.name) || (isNeteaseKey(r.root) && "网易版".equals(r.name))) continue;   // 没有版本信息的共享日志归到它，不算已移除
             try {
                 r.removed = !Files.isDirectory(Paths.get(r.root).resolve("versions").resolve(r.name));
             } catch (Exception e) {

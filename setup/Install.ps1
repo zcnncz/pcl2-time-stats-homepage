@@ -309,6 +309,33 @@ function Test-NeteaseDir([string]$game) {
     return $false
 }
 
+# 版本隔离情况：未隔离（日志/存档在根目录共享）/ 部分隔离 / 全部隔离（不标，返回空）
+function Get-IsolationTag([string]$game) {
+    if (-not $game) { return '' }
+    $v = Join-Path $game 'versions'
+    if (-not (Test-Path -LiteralPath $v)) { return '' }
+    $list = @()
+    try { $list = @(Get-ChildItem -LiteralPath $v -Directory -ErrorAction SilentlyContinue) } catch { return '' }
+    if ($list.Count -eq 0) { return '' }
+    $iso = 0
+    foreach ($d in $list) {
+        if ((Test-Path -LiteralPath (Join-Path $d.FullName 'logs')) -or (Test-Path -LiteralPath (Join-Path $d.FullName 'saves'))) { $iso++ }
+    }
+    if ($iso -eq 0) { return '未隔离' }
+    if ($iso -lt $list.Count) { return '部分隔离' }
+    return ''
+}
+
+# 游戏目录列表里的后缀标签：网易版 / 未隔离 / 部分隔离
+function Get-GameSuffix([string]$game) {
+    $tags = @()
+    if (Test-NeteaseDir $game) { $tags += '网易版' }
+    $iso = Get-IsolationTag $game
+    if ($iso) { $tags += $iso }
+    if ($tags.Count -gt 0) { return (' · ' + ($tags -join ' · ')) }
+    return ''
+}
+
 function Find-GameDirs {
     param([string[]]$PclDirs = @())
 
@@ -571,7 +598,7 @@ function Invoke-Install([string]$java, [string[]]$games, [string[]]$pcls, [strin
     }
 
     foreach ($game in $games) {
-        Log ('游戏目录：' + $game + '（' + (Get-InstCount $game) + ' 个实例）')
+        Log ('游戏目录：' + $game + '（' + (Get-InstCount $game) + ' 个实例' + (Get-GameSuffix $game) + '）')
     }
 
     # 数据目录：没指定就用默认值（第一个 PCL 的上一层 \ MCPlaytimeTracker \ data，
@@ -718,7 +745,15 @@ function Show-Check {
 
     Write-Host '=== 游戏目录 ==='
     if ($gameDirs.Count -eq 0) { Write-Host '  （没找到）' }
-    foreach ($g in $gameDirs) { $nt = ''; if (Test-NeteaseDir $g) { $nt = ' [网易版]' }; Write-Host ('  ' + $g + '   ' + (Get-InstCount $g) + ' 个实例' + $nt) }
+    foreach ($g in $gameDirs) {
+        $tags = @()
+        if (Test-NeteaseDir $g) { $tags += '网易版' }
+        $iso = Get-IsolationTag $g
+        if ($iso) { $tags += $iso }
+        $tg = ''
+        if ($tags.Count -gt 0) { $tg = ' [' + ($tags -join ',') + ']' }
+        Write-Host ('  ' + $g + '   ' + (Get-InstCount $g) + ' 个实例' + $tg)
+    }
 }
 
 # ---------------- 图形界面（向导） ----------------
@@ -878,7 +913,7 @@ function Show-Ui {
 
     # ---------- 第 2 页：选游戏目录 ----------
     $p2.Controls.Add((New-Lbl '选择 Minecraft 游戏目录' 32 10 696 32 $f16b $C.Text))
-    $p2.Controls.Add((New-Lbl '选 .minecraft 或网易版目录（里面要有 versions）；自动找到的已勾上，不想统计的取消勾选。' 32 44 700 22 $f10 $C.Sub))
+    $p2.Controls.Add((New-Lbl '选 .minecraft 或网易版目录（里面要有 versions）；没开版本隔离 / 部分隔离的也能统计，自动找到的已勾上。' 32 44 700 22 $f10 $C.Sub))
 
     $lblGameState = New-Lbl '' 32 74 700 24 $f10 $C.Text
     $p2.Controls.Add($lblGameState)
@@ -1051,9 +1086,7 @@ function Show-Ui {
         $script:GameTextToPath = @{}
         $lstGame.Items.Clear()
         foreach ($g in $gameDirs) {
-            $nt = ''
-            if (Test-NeteaseDir $g) { $nt = ' · 网易版' }
-            $text = $g + '  （' + (Get-InstCount $g) + ' 个实例' + $nt + '）'
+            $text = $g + '  （' + (Get-InstCount $g) + ' 个实例' + (Get-GameSuffix $g) + '）'
             $script:GameTextToPath[$text] = $g
             [void]$lstGame.Items.Add($text, $true)
         }
@@ -1201,9 +1234,7 @@ function Show-Ui {
             if ($script:GameTextToPath[$t] -eq $p) { $dup = $true; break }
         }
         if (-not $dup) {
-            $nt = ''
-            if (Test-NeteaseDir $p) { $nt = ' · 网易版' }
-            $text = $p + '  （' + $n + ' 个实例' + $nt + '）'
+            $text = $p + '  （' + $n + ' 个实例' + (Get-GameSuffix $p) + '）'
             $script:GameTextToPath[$text] = $p
             [void]$lstGame.Items.Add($text, $true)
         }
