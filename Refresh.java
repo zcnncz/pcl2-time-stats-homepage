@@ -6,7 +6,7 @@
 
   用法：  javaw -jar refresh.jar        （静默，主页【更新统计】按钮走的就是这个）
           java  -jar refresh.jar        （有控制台，能看日志）
-  编译：  javac -encoding UTF-8 --release 11 -d . Refresh.java
+  编译：  javac -encoding UTF-8 --release 17 -d . Refresh.java
           jar --create --file refresh.jar --main-class Refresh Refresh.class
 */
 
@@ -368,7 +368,7 @@ public class Refresh {
         }
     }
 
-    /** 读 UTF-8 文本（自动吃掉 BOM）；读不了返回 null。故意不用 Files.readString，兼容 Java 8。 */
+    /** 读 UTF-8 文本（自动吃掉 BOM）；读不了返回 null。 */
     static String readText(Path p) {
         try {
             byte[] b = Files.readAllBytes(p);
@@ -379,9 +379,29 @@ public class Refresh {
         }
     }
 
-    /** 写 UTF-8 文本（不用 Files.writeString，兼容 Java 8）。 */
+    /** 写 UTF-8 文本：先写同目录临时文件再原子替换，中途失败不会把原文件写坏。 */
     static void writeText(Path p, String s) throws IOException {
-        Files.write(p, s.getBytes(UTF8));
+        Path parent = p.getParent();
+        if (parent != null) Files.createDirectories(parent);
+        Path tmp = p.resolveSibling(p.getFileName().toString() + ".tmp" + ProcessHandle.current().pid());
+        Files.write(tmp, s.getBytes(UTF8));
+        try {
+            Files.move(tmp, p, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        } catch (Exception e) {
+            Files.move(tmp, p, StandardCopyOption.REPLACE_EXISTING);
+        }
+    }
+
+    /** 模板占位符一次性替换：填进去的内容即使带 {{XXX}} 字面量也不会被二次展开。 */
+    static String fillTemplate(String tpl, Map<String, String> vars) {
+        Matcher m = Pattern.compile("\\{\\{([A-Z0-9_]+)\\}\\}").matcher(tpl);
+        StringBuffer sb = new StringBuffer();
+        while (m.find()) {
+            String v = vars.get(m.group(1));
+            m.appendReplacement(sb, Matcher.quoteReplacement(v != null ? v : m.group(0)));
+        }
+        m.appendTail(sb);
+        return sb.toString();
     }
 
     /** 读 config.ini 里某个键的所有值（同一个键可以重复多行，用来写多个目录）。 */
@@ -514,6 +534,11 @@ public class Refresh {
         }
         b.append("],\"updated\":").append(jstr(Instant.now().toString())).append('}');
         try {
+            if (Files.exists(INDEX)) {
+                try {
+                    Files.copy(INDEX, INDEX.resolveSibling(INDEX.getFileName().toString() + ".bak"), StandardCopyOption.REPLACE_EXISTING);
+                } catch (Exception ignore) { }
+            }
             writeText(INDEX, b.toString());
         } catch (Exception e) {
             log("⚠ 索引写入失败：" + e.getMessage());
@@ -1050,14 +1075,7 @@ public class Refresh {
         // 装了多个 PCL 就每个都写一份，谁打开都能看到同样的数字
         for (Path dst : PCL_CUSTOMS) {
             try {
-                Path tmp = Paths.get(dst.toString() + ".tmp");
-                Files.createDirectories(dst.getParent());
-                writeText(tmp, outText);
-                try {
-                    Files.move(tmp, dst, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-                } catch (Exception e) {
-                    Files.move(tmp, dst, StandardCopyOption.REPLACE_EXISTING);
-                }
+                writeText(dst, outText);
             } catch (Exception e) {
                 log("⚠ 主页同步到 " + dst + " 失败：" + e.getMessage());
             }
@@ -1163,28 +1181,29 @@ public class Refresh {
         if (rev.isEmpty()) dayHtml.append("<div class=\"empty\">还没有记录</div>\n");
 
         String updated = st.updated.format(DateTimeFormatter.ofPattern("yyyy/M/d H:mm:ss"));
-        String html = tpl
-                .replace("{{TOTAL}}", esc(fmtDur(st.totalSess)))
-                .replace("{{SESSIONS}}", String.valueOf(st.sessions))
-                .replace("{{DAYCOUNT}}", String.valueOf(st.dayCount))
-                .replace("{{FIRST}}", st.firstDay.isEmpty() ? "" : "（" + st.firstDay + " 起）")
-                .replace("{{GAMEDAYS}}", String.valueOf((long) Math.floor(st.totalSess / MC_DAY)))
-                .replace("{{TODAY}}", esc(fmtDur(st.today)))
-                .replace("{{YESTERDAY}}", esc(fmtDur(st.yesterday)))
-                .replace("{{WEEK7}}", esc(fmtDur(st.week7)))
-                .replace("{{WEEK30}}", esc(fmtDur(st.week30)))
-                .replace("{{ROOTS}}", st.rootCount > 1 ? " · " + st.rootCount + " 个游戏目录" : "")
-                .replace("{{CAL}}", cal.toString())
-                .replace("{{TODAY_KEY}}", dayKey(st.updated.toLocalDate()))
-                .replace("{{INST_COUNT}}", String.valueOf(st.instRows.size()))
-                .replace("{{SAVE_COUNT}}", String.valueOf(st.saveRows.size()))
-                .replace("{{INST}}", instHtml.toString())
-                .replace("{{INST_MORE}}", instMore.toString())
-                .replace("{{SAVE}}", saveHtml.toString())
-                .replace("{{SAVE_MORE}}", saveMore.toString())
-                .replace("{{DAYS}}", dayHtml.toString())
-                .replace("{{DAYS_MORE}}", dayMore.toString())
-                .replace("{{UPDATED}}", esc(updated));
+        Map<String, String> vars = new HashMap<>();
+        vars.put("TOTAL", esc(fmtDur(st.totalSess)));
+        vars.put("SESSIONS", String.valueOf(st.sessions));
+        vars.put("DAYCOUNT", String.valueOf(st.dayCount));
+        vars.put("FIRST", st.firstDay.isEmpty() ? "" : "（" + st.firstDay + " 起）");
+        vars.put("GAMEDAYS", String.valueOf((long) Math.floor(st.totalSess / MC_DAY)));
+        vars.put("TODAY", esc(fmtDur(st.today)));
+        vars.put("YESTERDAY", esc(fmtDur(st.yesterday)));
+        vars.put("WEEK7", esc(fmtDur(st.week7)));
+        vars.put("WEEK30", esc(fmtDur(st.week30)));
+        vars.put("ROOTS", st.rootCount > 1 ? " · " + st.rootCount + " 个游戏目录" : "");
+        vars.put("CAL", cal.toString());
+        vars.put("TODAY_KEY", dayKey(st.updated.toLocalDate()));
+        vars.put("INST_COUNT", String.valueOf(st.instRows.size()));
+        vars.put("SAVE_COUNT", String.valueOf(st.saveRows.size()));
+        vars.put("INST", instHtml.toString());
+        vars.put("INST_MORE", instMore.toString());
+        vars.put("SAVE", saveHtml.toString());
+        vars.put("SAVE_MORE", saveMore.toString());
+        vars.put("DAYS", dayHtml.toString());
+        vars.put("DAYS_MORE", dayMore.toString());
+        vars.put("UPDATED", esc(updated));
+        String html = fillTemplate(tpl, vars);
 
         try {
             writeText(PANEL, html);

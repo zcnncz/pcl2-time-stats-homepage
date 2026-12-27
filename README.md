@@ -109,7 +109,7 @@ pcl=E:\PCL2
 | `panel.tpl.html` | 面板模板 |
 | `PCL主页.xaml` | 生成物，每次更新都会重写（已在 `.gitignore` 里） |
 | `panel.html` | 生成物，完整面板 |
-| `sessions.json` | 会话索引，约 25KB，记录每次游戏的起止；删了会重新扫日志 |
+| `sessions.json` | 会话索引，约 25KB，记录每次游戏的起止；删了会重新扫日志（每次更新前会自动留一份上一版 `sessions.json.bak`） |
 | `备份\` | 原 `Custom.xaml` 的备份（内容相同的不会重复存） |
 | `install.log` | 安装日志 |
 

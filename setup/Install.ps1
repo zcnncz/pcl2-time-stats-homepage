@@ -457,14 +457,18 @@ function Set-PclLocalHomepage([string]$pcl, [string]$backupDir) {
         $isYml = ($leafName -like '*.yml')
         if ($isYml) { $newLine = 'UiCustomType: 1' } else { $newLine = 'UiCustomType:1' }
         try {
-            $text = [System.IO.File]::ReadAllText($ini, [System.Text.Encoding]::UTF8)
+            $bytes = [System.IO.File]::ReadAllBytes($ini)
         } catch {
             $errMsg = ('读取 ' + $leafName + ' 失败：' + $_.Exception.Message)
             Log ('⚠ ' + $errMsg)
             continue
         }
-        $hasBom = ($text.Length -gt 0 -and [int]$text[0] -eq 0xFEFF)
-        if ($hasBom) { $text = $text.Substring(1) }
+        $hasBom = ($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF)
+        $off = 0
+        if ($hasBom) { $off = 3 }
+        $text = [System.Text.Encoding]::UTF8.GetString($bytes, $off, $bytes.Length - $off)
+        $nl = "`n"
+        if ($text.Contains("`r`n")) { $nl = "`r`n" }
         $text = $text -replace "[\r\n]+$", ''
         $lines = @($text -split "`r?`n")
 
@@ -503,7 +507,7 @@ function Set-PclLocalHomepage([string]$pcl, [string]$backupDir) {
         }
         try {
             $enc = New-Object System.Text.UTF8Encoding($hasBom)
-            [System.IO.File]::WriteAllLines($ini, [string[]]$out.ToArray(), $enc)
+            [System.IO.File]::WriteAllText($ini, (([string[]]$out.ToArray()) -join $nl) + $nl, $enc)
         } catch {
             $errMsg = ('写入 ' + $leafName + ' 失败：' + $_.Exception.Message)
             Log ('⚠ ' + $errMsg)
