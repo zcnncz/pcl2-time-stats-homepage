@@ -244,7 +244,9 @@ function Find-PclDirs {
     $guess = @(
         (Join-Path ([Environment]::GetFolderPath('Desktop')) 'PCL'),
         (Join-Path ([Environment]::GetFolderPath('Desktop')) 'PCL2'),
-        (Join-Path $env:APPDATA 'PCL')
+        (Join-Path $env:APPDATA 'PCL'),
+        (Join-Path $env:APPDATA 'PCLCE'),
+        (Join-Path $env:LOCALAPPDATA 'PCLCE')
     )
     $up = $script:Root
     for ($i = 0; $i -lt 3; $i++) {
@@ -519,27 +521,27 @@ function Invoke-Install([string]$java, [string[]]$games, [string[]]$pcls, [strin
     $result = New-Object System.Collections.ArrayList
 
     if (-not $java -or -not (Test-Path -LiteralPath $java)) {
-        return 'Java 路径无效：' + $java
+        return '安装失败：Java 路径无效：' + $java
     }
     $maj = Get-Major ($java -replace '(?i)javaw\.exe$', 'java.exe')
     if ($maj -gt 0 -and $maj -lt 17) {
-        return ('这个 Java 是 ' + $maj + '，太旧了。统计程序要求 Java 17 或更高。' + "`r`n" +
+        return ('安装失败：这个 Java 是 ' + $maj + '，太旧了。统计程序要求 Java 17 或更高。' + "`r`n" +
                 'PCL 里「设置 → Java」可以下载一个 17/21，再来装一次。')
     }
 
     $games = @($games | Where-Object { $_ })
     $pcls = @($pcls | Where-Object { $_ })
-    if ($pcls.Count -eq 0) { return '没有指定 PCL 目录：本工具必须配合 PCL2 使用，请先找到 PCL 文件夹' }
-    if ($games.Count -eq 0) { return '没有指定游戏目录' }
+    if ($pcls.Count -eq 0) { return '安装失败：没有指定 PCL 目录：本工具必须配合 PCL2 使用，请先找到 PCL 文件夹' }
+    if ($games.Count -eq 0) { return '安装失败：没有指定游戏目录' }
 
     foreach ($game in $games) {
-        if (-not (Test-Path -LiteralPath $game)) { return '游戏目录无效：' + $game }
+        if (-not (Test-Path -LiteralPath $game)) { return '安装失败：游戏目录无效：' + $game }
         if (-not (Test-Path -LiteralPath (Join-Path $game 'versions'))) {
-            return '游戏目录里没有 versions 文件夹，请确认选的是 .minecraft 那一层：' + $game
+            return '安装失败：游戏目录里没有 versions 文件夹，请确认选的是 .minecraft 那一层：' + $game
         }
     }
     foreach ($pcl in $pcls) {
-        if (-not (Test-PclDataDir $pcl)) { return 'PCL 数据目录里没有 Setup.ini（PCL2）或 config.v1.yml（PCL CE）：' + $pcl }
+        if (-not (Test-PclDataDir $pcl)) { return '安装失败：PCL 数据目录里没有 Setup.ini（PCL2）或 config.v1.yml（PCL CE）：' + $pcl }
     }
 
     foreach ($game in $games) {
@@ -552,10 +554,10 @@ function Invoke-Install([string]$java, [string[]]$games, [string[]]$pcls, [strin
     if ($data -and $data.Trim()) { $dataDir = $data.Trim().TrimEnd('\') }
     if (-not (Test-Path -LiteralPath $dataDir)) {
         try { [void](New-Item -ItemType Directory -Path $dataDir -Force) }
-        catch { return '数据目录建不出来：' + $dataDir }
+        catch { return '安装失败：数据目录建不出来：' + $dataDir }
     }
     if (-not (Test-Path -LiteralPath $dataDir -PathType Container)) {
-        return '数据目录不是一个文件夹：' + $dataDir
+        return '安装失败：数据目录不是一个文件夹：' + $dataDir
     }
     $appDir = $dataDir
 
@@ -594,7 +596,7 @@ function Invoke-Install([string]$java, [string[]]$games, [string[]]$pcls, [strin
     }
     # 运行文件（refresh.jar / refresh.vbs / 模板）一起装进数据目录，装完 data 目录自成一套
     $copyErr = Install-AppFiles $appDir
-    if ($copyErr) { return $copyErr }
+    if ($copyErr) { return ('安装失败：' + $copyErr) }
 
     $backupDir = Join-Path $appDir '备份'
     if ($script:OptReplace -and $pcls.Count -gt 0) {
@@ -979,6 +981,7 @@ function Show-Ui {
     $script:WizStep = 0
     $script:WizInstalled = $false
     $script:WizInstallFailed = $false
+    $script:WizInstalling = $false
     $script:WizInstallDir = ''
     $script:GameTextToPath = @{}
 
@@ -1108,6 +1111,11 @@ function Show-Ui {
     $btnBack.Add_Click({
         if ($script:WizStep -eq 2) { & $goStep 1 }
         elseif ($script:WizStep -eq 1) { & $goStep 0 }
+    })
+
+    $form.Add_FormClosing({
+        param($sender, $e)
+        if ($script:WizInstalling) { $e.Cancel = $true }
     })
 
     $btnPclAdd.Add_Click({
@@ -1267,6 +1275,7 @@ function Show-Ui {
         $script:WizInstalled = $false
         $script:WizInstallFailed = $false
 
+        $script:WizInstalling = $true
         & $goStep 3
         $btnBack.Visible = $false
         $btnNext.Enabled = $false
@@ -1283,11 +1292,12 @@ function Show-Ui {
         try {
             $msg = Invoke-Install $java $games $pcls $data
         } catch {
-            $msg = '出错了：' + $_.Exception.Message
+            $msg = '安装失败：出错了：' + $_.Exception.Message
         }
         $form.Cursor = [System.Windows.Forms.Cursors]::Default
+        $script:WizInstalling = $false
 
-        $ok = -not ($msg -match '无效|没有指定|没有生成|太旧|出错|复制.*失败|建不出来|找不到|路径')
+        $ok = ($msg -notlike '安装失败：*')
         if ($ok) {
             $script:WizInstalled = $true
             if ($data) { $script:WizInstallDir = $data } else { $script:WizInstallDir = Get-DefaultDataDir $pcls }
@@ -1389,7 +1399,7 @@ if ($Apply) {
 
     $msg = Invoke-Install $j $games $pcls $DataDir
     Write-Host $msg
-    if ($msg -like '*无效*' -or $msg -like '*没有*' -or $msg -like '*太旧*') { exit 1 }
+    if ($msg -like '安装失败：*') { exit 1 }
     exit 0
 }
 
