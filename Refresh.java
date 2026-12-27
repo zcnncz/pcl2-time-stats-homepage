@@ -340,6 +340,13 @@ public class Refresh {
         return p.toAbsolutePath().normalize().toString().toLowerCase(Locale.ROOT);
     }
 
+    /** 按目录 key 找回 ROOTS 里的目录对象，找不到返回 null。 */
+    static Path rootOf(String rk) {
+        if (rk == null) return null;
+        for (Path r : ROOTS) if (rootKey(r).equals(rk)) return r;
+        return null;
+    }
+
     /** 给每个游戏目录起个短名，界面上用来区分（重名自动加序号）。 */
     static void buildAliases() {
         ROOT_ALIAS.clear();
@@ -574,6 +581,7 @@ public class Refresh {
         String when = "", root = "", name = "";
         long sec;
         boolean live;
+        boolean launchable;   // 属于 PCL 当前游戏目录，点一下就能启动
     }
 
     static List<Sess> loadIndex() {
@@ -1022,26 +1030,38 @@ public class Refresh {
         }
         st.instRows.sort((a, b) -> Double.compare(Math.max(b.sec, b.stat), Math.max(a.sec, a.stat)));
 
-        // 最近启动的实例：只挑 PCL 当前游戏目录里、versions 文件夹还在的，主页上点一下就能启动
-        // 网易版目录不在 PCL 的游戏列表里，不能点一下就启动，跳过它找第一个普通目录
+        // 最近启动：所有普通目录的实例混在一起按最近游玩排序（中国版不进这个卡片）。
+        // PCL 的「启动游戏」只认当前游戏目录，这里把「最新有实例的目录」当作 PCL 当前目录，
+        // 只有它里面的条目点一下能启动；其他目录的照常显示，但不带点击事件。
+        List<Sess> desc = new ArrayList<>(allSessions);
+        desc.sort((a, b) -> {
+            int c = b.d.compareTo(a.d);
+            return c != 0 ? c : Integer.compare(b.s == null ? 0 : b.s, a.s == null ? 0 : a.s);
+        });
         Path pclRoot = null;
-        for (Path r : ROOTS) if (!isNeteaseRoot(r)) { pclRoot = r; break; }
+        for (Sess s : desc) {
+            if (s.i == null || s.i.isEmpty() || s.r == null || isNeteaseKey(s.r) || isPseudoInst(s.i)) continue;
+            Path root = rootOf(s.r);
+            if (root == null || !Files.isDirectory(root.resolve("versions").resolve(s.i))) continue;
+            pclRoot = root;
+            break;
+        }
+        if (pclRoot == null) for (Path r : ROOTS) if (!isNeteaseRoot(r)) { pclRoot = r; break; }
         if (pclRoot != null) {
             String pk = rootKey(pclRoot);
-            List<Sess> desc = new ArrayList<>(allSessions);
-            desc.sort((a, b) -> {
-                int c = b.d.compareTo(a.d);
-                return c != 0 ? c : Integer.compare(b.s == null ? 0 : b.s, a.s == null ? 0 : a.s);
-            });
             Set<String> seenInst = new HashSet<>();
             for (Sess s : desc) {
                 if (st.recent.size() >= 4) break;
-                if (s.i == null || s.i.isEmpty() || !pk.equals(s.r)) continue;
-                if (!seenInst.add(s.i)) continue;
-                if (!Files.isDirectory(pclRoot.resolve("versions").resolve(s.i))) continue;
+                if (s.i == null || s.i.isEmpty() || s.r == null) continue;
+                if (isNeteaseKey(s.r) || isPseudoInst(s.i)) continue;
+                if (!seenInst.add(s.r + "|" + s.i)) continue;
+                Path root = rootOf(s.r);
+                if (root == null) continue;
+                if (!Files.isDirectory(root.resolve("versions").resolve(s.i))) continue;
                 Recent r = new Recent();
                 r.name = s.i;
                 r.root = s.r;
+                r.launchable = s.r.equals(pk);
                 r.when = s.d.length() >= 10 ? s.d.substring(5) : s.d;
                 if (s.s != null) r.when += " " + pad(s.s / 3600) + ":" + pad((s.s % 3600) / 60);
                 r.sec = Math.max(0, s.sec);
@@ -1142,12 +1162,22 @@ public class Refresh {
                 }
             }
             String info = "最近 " + r.when + (total > 0 ? " · 共 " + fmtZip(total) : "");
-            L.add("        <local:MyListItem Margin=\"-5," + (i == 0 ? "0" : "12") + ",-5,0\" Title=\"" + esc(r.name)
-                    + "\" Info=\"" + esc(info) + "\" EventType=\"启动游戏\" EventData=\"" + esc(r.name)
-                    + "\" Type=\"Clickable\" />");
+            if (!r.launchable) {
+                String alias = ROOT_ALIAS.getOrDefault(r.root, "");
+                if (!alias.isEmpty()) info += " · 来自 " + alias;
+            }
+            String title = instLabel(r.root, r.name);
+            String click = r.launchable
+                    ? " EventType=\"启动游戏\" EventData=\"" + esc(r.name) + "\" Type=\"Clickable\""
+                    : "";
+            L.add("        <local:MyListItem Margin=\"-5," + (i == 0 ? "0" : "12") + ",-5,0\" Title=\"" + esc(title)
+                    + "\" Info=\"" + esc(info) + "\"" + click + " />");
         }
         if (!st.recent.isEmpty()) {
-            L.add("        <TextBlock FontSize=\"11\" Margin=\"0,16,0,0\" HorizontalAlignment=\"Center\" Foreground=\"{DynamicResource ColorBrush4}\" Text=\"点一下就启动，不用回版本列表\" />");
+            boolean locked = false;
+            for (Recent r : st.recent) if (!r.launchable) { locked = true; break; }
+            String hint = locked ? "点一下启动；带「来自…」的不在 PCL 当前游戏目录，不能直接启动" : "点一下就启动，不用回版本列表";
+            L.add("        <TextBlock FontSize=\"11\" Margin=\"0,16,0,0\" HorizontalAlignment=\"Center\" Foreground=\"{DynamicResource ColorBrush4}\" TextWrapping=\"Wrap\" Text=\"" + esc(hint) + "\" />");
         }
         L.add("    </StackPanel>");
         L.add("</local:MyCard>");
