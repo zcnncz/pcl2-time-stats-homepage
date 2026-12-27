@@ -930,8 +930,11 @@ public class Refresh {
         L.add("            <local:MyButton Grid.Column=\"0\" Height=\"34\" Margin=\"0,0,4,0\" Text=\"更新统计\" EventType=\"打开文件\" EventData=\"wscript.exe|"
                 + esc(DIR.resolve("refresh.vbs").toString()) + "\" ToolTip=\"扫描存档与会话日志，重算全部数字（静默，约 1 秒）\" />");
         L.add("            <local:MyButton Grid.Column=\"1\" Height=\"34\" Margin=\"4,0,4,0\" Text=\"刷新主页\" EventType=\"刷新主页\" EventData=\"\" ToolTip=\"统计算完后点这个，让 PCL 重新读取数字\" />");
+        // 完整面板用默认浏览器打开：PCL CE 的「打开文件」不会走 shell 关联（直接 Process.Start 文件会报 193 不是可执行程序），
+        // 改成「explorer.exe|"文件"」的「程序|参数」写法，由 explorer 走默认程序打开 html，原版 PCL2 和 CE 都能用
+        String explorer = (System.getenv("SystemRoot") != null ? System.getenv("SystemRoot") : "C:////Windows") + "\\explorer.exe";
         L.add("            <local:MyButton Grid.Column=\"2\" Height=\"34\" Margin=\"4,0,0,0\" Text=\"完整面板\" EventType=\"打开文件\" EventData=\""
-                + esc(PANEL.toString()) + "\" ToolTip=\"打开日历热力图 / 每实例 / 每存档明细（本地网页）\" />");
+                + esc(explorer + "|\"" + PANEL + "\"") + "\" ToolTip=\"打开日历热力图 / 每实例 / 每存档明细（本地网页，用默认浏览器打开）\" />");
         L.add("        </Grid>");
         L.add("    </StackPanel>");
         L.add("</local:MyCard>");
