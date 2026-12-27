@@ -363,12 +363,23 @@ public class Refresh {
         return name.isEmpty() ? "Minecraft" : name;
     }
 
-    /** 实例显示名：只有一个目录就原样；多个目录且重名时前面加目录短名。 */
+    /** 网易版（中国版）实例统一的显示格式：「（中国版）版本名」，认不出版本就是「（中国版）未知」。 */
+    static final String NET_PREFIX = "（中国版）";
+    static final String NET_UNKNOWN = "未知";
+
+    /** 没认出具体版本的兜底实例名（网易版是「未知」，普通未隔离目录是「未隔离」）。 */
+    static boolean isPseudoInst(String name) {
+        return "未隔离".equals(name) || "网易版".equals(name) || NET_UNKNOWN.equals(name);
+    }
+
+    /** 实例显示名：网易版统一「（中国版）版本名」；普通目录重名时前面加目录短名。 */
     static String instLabel(String rk, String name) {
         String base = name == null ? "" : name;
+        if (isNeteaseKey(rk)) {
+            if (base.isEmpty() || "网易版".equals(base) || NET_UNKNOWN.equals(base)) return NET_PREFIX + NET_UNKNOWN;
+            return NET_PREFIX + base;
+        }
         if (ROOTS.size() > 1 && DUP_INST.contains(base)) return ROOT_ALIAS.getOrDefault(rk, "?") + " · " + base;
-        // 网易版的版本名后面标「（网易版）」，一眼能看出来
-        if (isNeteaseKey(rk) && !"网易版".equals(base)) return base + "（网易版）";
         return base;
     }
 
@@ -733,6 +744,10 @@ public class Refresh {
         // 旧版索引没有 r 字段：归给第一个目录，免得同一份日志被算两遍
         String firstKey = rootKey(ROOTS.get(0));
         for (Sess s : idx) if (s.r == null || s.r.isEmpty()) s.r = firstKey;
+        // 旧索引把网易版没认出对应版本的会话记成「网易版」，统一改成内部名「未知」（显示为「（中国版）未知」）
+        for (Sess s : idx) {
+            if (isNeteaseKey(s.r) && (s.i == null || s.i.isEmpty() || "网易版".equals(s.i))) s.i = NET_UNKNOWN;
+        }
 
         Set<String> known = new HashSet<>();
         for (Sess s : idx) known.add(sessKey(s));
@@ -765,7 +780,7 @@ public class Refresh {
                     String txt = readGz(f);
                     if (txt == null) continue;
                     String ver = versionFromLog(txt, instDirs);
-                    String instName = !ver.isEmpty() ? ver : (netease ? "网易版" : "未隔离");
+                    String instName = !ver.isEmpty() ? ver : (netease ? NET_UNKNOWN : "未隔离");
                     // 普通目录根 logs 的文件名加前缀，避免和版本隔离目录里同名日志撞索引键
                     String fk = netease ? n : ("root:" + n);
                     String key = rk + "|" + instName + "|" + fk;
@@ -789,7 +804,7 @@ public class Refresh {
                     if (Files.exists(lp)) {
                         String txt = readText(lp);
                         String ver = versionFromLog(txt, instDirs);
-                        String instName = !ver.isEmpty() ? ver : (netease ? "网易版" : "未隔离");
+                        String instName = !ver.isEmpty() ? ver : (netease ? NET_UNKNOWN : "未隔离");
                         int[] t = parseTimes(txt);
                         int sec = sessionSec(t == null ? null : t[0], t == null ? null : t[1]);
                         if (sec > 0) {
@@ -812,7 +827,7 @@ public class Refresh {
             // 只挂一次（免得每个版本都算一遍）；没有根日志就挂到默认版本（versions 里最近修改的那个）
             String bestKey = "";
             for (Sess s : rootSess) {
-                if (s.i == null || "网易版".equals(s.i) || "未隔离".equals(s.i)) continue;
+                if (s.i == null || isPseudoInst(s.i)) continue;
                 boolean real = false;
                 for (Path d : instDirs) if (d.getFileName().toString().equals(s.i)) { real = true; break; }
                 if (!real) continue;
@@ -998,7 +1013,7 @@ public class Refresh {
                 r.removed = true;
                 continue;
             }
-            if ("未隔离".equals(r.name) || (isNeteaseKey(r.root) && "网易版".equals(r.name))) continue;   // 没有版本信息的共享日志归到它，不算已移除
+            if ("未隔离".equals(r.name) || (isNeteaseKey(r.root) && isPseudoInst(r.name))) continue;   // 没有版本信息的共享日志归到它，不算已移除
             try {
                 r.removed = !Files.isDirectory(Paths.get(r.root).resolve("versions").resolve(r.name));
             } catch (Exception e) {
