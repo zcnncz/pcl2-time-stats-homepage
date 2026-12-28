@@ -347,6 +347,17 @@ public class Refresh {
         return null;
     }
 
+    /** 某个 PCL 数据目录当前选中的游戏目录在 ROOTS 里的 key；读不到或不在统计目录里就返回 ""。 */
+    static String pclLaunchRootKey(Path pclDir) {
+        try {
+            Path g = gameFromPcl(pclDir);
+            if (g == null) return "";
+            String k = rootKey(g);
+            for (Path r : ROOTS) if (rootKey(r).equals(k)) return k;
+        } catch (Exception ignore) { }
+        return "";
+    }
+
     /** 给每个游戏目录起个短名，界面上用来区分（重名自动加序号）。 */
     static void buildAliases() {
         ROOT_ALIAS.clear();
@@ -581,7 +592,6 @@ public class Refresh {
         String when = "", root = "", name = "";
         long sec;
         boolean live;
-        boolean launchable;   // 属于 PCL 当前游戏目录，点一下就能启动
     }
 
     static List<Sess> loadIndex() {
@@ -1030,44 +1040,31 @@ public class Refresh {
         }
         st.instRows.sort((a, b) -> Double.compare(Math.max(b.sec, b.stat), Math.max(a.sec, a.stat)));
 
-        // 最近启动：所有普通目录的实例混在一起按最近游玩排序（中国版不进这个卡片）。
-        // PCL 的「启动游戏」只认当前游戏目录，这里把「最新有实例的目录」当作 PCL 当前目录，
-        // 只有它里面的条目点一下能启动；其他目录的照常显示，但不带点击事件。
+        // 最近启动：所有普通目录的实例混在一起按最近游玩取 4 个（中国版不进这个卡片）。
+        // 哪些条目能点一下启动不在这里定：写每个 PCL 的主页时，按那个 PCL 配置里的
+        // LaunchFolderSelect（pclLaunchRootKey）判断，只有属于它当前游戏目录的条目可点击。
         List<Sess> desc = new ArrayList<>(allSessions);
         desc.sort((a, b) -> {
             int c = b.d.compareTo(a.d);
             return c != 0 ? c : Integer.compare(b.s == null ? 0 : b.s, a.s == null ? 0 : a.s);
         });
-        Path pclRoot = null;
+        Set<String> seenInst = new HashSet<>();
         for (Sess s : desc) {
-            if (s.i == null || s.i.isEmpty() || s.r == null || isNeteaseKey(s.r) || isPseudoInst(s.i)) continue;
+            if (st.recent.size() >= 4) break;
+            if (s.i == null || s.i.isEmpty() || s.r == null) continue;
+            if (isNeteaseKey(s.r) || isPseudoInst(s.i)) continue;
+            if (!seenInst.add(s.r + "|" + s.i)) continue;
             Path root = rootOf(s.r);
-            if (root == null || !Files.isDirectory(root.resolve("versions").resolve(s.i))) continue;
-            pclRoot = root;
-            break;
-        }
-        if (pclRoot == null) for (Path r : ROOTS) if (!isNeteaseRoot(r)) { pclRoot = r; break; }
-        if (pclRoot != null) {
-            String pk = rootKey(pclRoot);
-            Set<String> seenInst = new HashSet<>();
-            for (Sess s : desc) {
-                if (st.recent.size() >= 4) break;
-                if (s.i == null || s.i.isEmpty() || s.r == null) continue;
-                if (isNeteaseKey(s.r) || isPseudoInst(s.i)) continue;
-                if (!seenInst.add(s.r + "|" + s.i)) continue;
-                Path root = rootOf(s.r);
-                if (root == null) continue;
-                if (!Files.isDirectory(root.resolve("versions").resolve(s.i))) continue;
-                Recent r = new Recent();
-                r.name = s.i;
-                r.root = s.r;
-                r.launchable = s.r.equals(pk);
-                r.when = s.d.length() >= 10 ? s.d.substring(5) : s.d;
-                if (s.s != null) r.when += " " + pad(s.s / 3600) + ":" + pad((s.s % 3600) / 60);
-                r.sec = Math.max(0, s.sec);
-                r.live = s.live;
-                st.recent.add(r);
-            }
+            if (root == null) continue;
+            if (!Files.isDirectory(root.resolve("versions").resolve(s.i))) continue;
+            Recent r = new Recent();
+            r.name = s.i;
+            r.root = s.r;
+            r.when = s.d.length() >= 10 ? s.d.substring(5) : s.d;
+            if (s.s != null) r.when += " " + pad(s.s / 3600) + ":" + pad((s.s % 3600) / 60);
+            r.sec = Math.max(0, s.sec);
+            r.live = s.live;
+            st.recent.add(r);
         }
 
         writeHomepage(st);
@@ -1145,13 +1142,14 @@ public class Refresh {
         return String.join("\n", L);
     }
 
-    static String buildRight(Stat st) {
+    static String buildRight(Stat st, String clickRootKey) {
         List<String> L = new ArrayList<>();
         L.add("<local:MyCard Grid.Column=\"1\" Grid.Row=\"0\" Title=\"最近启动\" Margin=\"8,0,0,0\" VerticalAlignment=\"Stretch\">");
         L.add("    <StackPanel Margin=\"25,40,25,15\" VerticalAlignment=\"Center\">");
         if (st.recent.isEmpty()) {
             L.add("        <TextBlock FontSize=\"13\" Foreground=\"{DynamicResource ColorBrush4}\" Text=\"还没读到启动记录\" />");
         }
+        boolean locked = false;
         for (int i = 0; i < st.recent.size(); i++) {
             Recent r = st.recent.get(i);
             long total = 0;
@@ -1161,21 +1159,21 @@ public class Refresh {
                     break;
                 }
             }
+            boolean clickable = clickRootKey != null && !clickRootKey.isEmpty() && clickRootKey.equals(r.root);
             String info = "最近 " + r.when + (total > 0 ? " · 共 " + fmtZip(total) : "");
-            if (!r.launchable) {
+            if (!clickable) {
+                locked = true;
                 String alias = ROOT_ALIAS.getOrDefault(r.root, "");
                 if (!alias.isEmpty()) info += " · 来自 " + alias;
             }
             String title = instLabel(r.root, r.name);
-            String click = r.launchable
+            String click = clickable
                     ? " EventType=\"启动游戏\" EventData=\"" + esc(r.name) + "\" Type=\"Clickable\""
                     : "";
             L.add("        <local:MyListItem Margin=\"-5," + (i == 0 ? "0" : "12") + ",-5,0\" Title=\"" + esc(title)
                     + "\" Info=\"" + esc(info) + "\"" + click + " />");
         }
         if (!st.recent.isEmpty()) {
-            boolean locked = false;
-            for (Recent r : st.recent) if (!r.launchable) { locked = true; break; }
             String hint = locked ? "点一下启动；带「来自…」的不在 PCL 当前游戏目录，不能直接启动" : "点一下就启动，不用回版本列表";
             L.add("        <TextBlock FontSize=\"11\" Margin=\"0,16,0,0\" HorizontalAlignment=\"Center\" Foreground=\"{DynamicResource ColorBrush4}\" TextWrapping=\"Wrap\" Text=\"" + esc(hint) + "\" />");
         }
@@ -1266,11 +1264,36 @@ public class Refresh {
             head = t.substring(0, a);
             tail = t.substring(b + X1.length());
         }
+        // 每个 PCL 的「可点击启动目录」来自它自己的 LaunchFolderSelect；
+        // 本目录这份主页快照用第一个 PCL 的（没找到 PCL 就都不标可点击）
+        String homeClick = "";
+        boolean homeClickSet = false;
+        for (int i = 0; i < PCL_DIRS.size(); i++) {
+            String cr = pclLaunchRootKey(PCL_DIRS.get(i));
+            if (!homeClickSet) { homeClick = cr; homeClickSet = true; }
+            if (i >= PCL_CUSTOMS.size()) continue;
+            try {
+                writeText(PCL_CUSTOMS.get(i), renderHomepage(st, head, tail, cr));
+            } catch (Exception e) {
+                log("⚠ 主页同步到 " + PCL_CUSTOMS.get(i) + " 失败：" + e.getMessage());
+            }
+        }
+        try {
+            writeText(HOME, renderHomepage(st, head, tail, homeClick));
+        } catch (Exception e) {
+            log("⚠ 主页写入失败：" + e.getMessage());
+            return;
+        }
+        if (PCL_CUSTOMS.isEmpty()) log("· 没有 PCL，主页只写在本目录，未同步");
+    }
+
+    /** 按「这个 PCL 当前游戏目录」拼一份完整主页 XAML。clickRootKey 为空时最近启动的条目都不带点击事件。 */
+    static String renderHomepage(Stat st, String head, String tail, String clickRootKey) {
         String block = X0 + "\n"
                 + "<Grid Margin=\"0,0,0,15\">\n"
                 + "    <Grid.ColumnDefinitions><ColumnDefinition Width=\"*\" /><ColumnDefinition Width=\"*\" /></Grid.ColumnDefinitions>\n"
                 + "    <Grid.RowDefinitions><RowDefinition Height=\"Auto\" /></Grid.RowDefinitions>\n"
-                + buildCard(st) + "\n\n" + buildRight(st) + "\n"
+                + buildCard(st) + "\n\n" + buildRight(st, clickRootKey) + "\n"
                 + "</Grid>\n"
                 + "<Grid Margin=\"0,0,0,15\">\n"
                 + "    <Grid.ColumnDefinitions><ColumnDefinition Width=\"*\" /><ColumnDefinition Width=\"*\" /></Grid.ColumnDefinitions>\n"
@@ -1278,25 +1301,7 @@ public class Refresh {
                 + buildInstCard(st) + "\n\n" + buildSaveCard(st) + "\n"
                 + "</Grid>\n"
                 + X1;
-        String outText = head + block + tail;
-        try {
-            writeText(HOME, outText);
-        } catch (Exception e) {
-            log("⚠ 主页写入失败：" + e.getMessage());
-            return;
-        }
-        if (PCL_CUSTOMS.isEmpty()) {
-            log("· 没有 PCL，主页只写在本目录，未同步");
-            return;
-        }
-        // 装了多个 PCL 就每个都写一份，谁打开都能看到同样的数字
-        for (Path dst : PCL_CUSTOMS) {
-            try {
-                writeText(dst, outText);
-            } catch (Exception e) {
-                log("⚠ 主页同步到 " + dst + " 失败：" + e.getMessage());
-            }
-        }
+        return head + block + tail;
     }
 
     // ================= 面板 HTML =================
