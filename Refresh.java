@@ -1174,7 +1174,7 @@ public class Refresh {
                     + "\" Info=\"" + esc(info) + "\"" + click + " />");
         }
         if (!st.recent.isEmpty()) {
-            String hint = locked ? "点一下启动；带「来自…」的在 PCL 切到对应游戏目录后即可启动" : "点一下就启动，不用回版本列表";
+            String hint = locked ? "带「来自…」的在 PCL 切到对应游戏目录后重新更新主页即可启动" : "点一下就启动，不用回版本列表";
             L.add("        <TextBlock FontSize=\"11\" Margin=\"0,16,0,0\" HorizontalAlignment=\"Center\" Foreground=\"{DynamicResource ColorBrush4}\" TextWrapping=\"Wrap\" Text=\"" + esc(hint) + "\" />");
         }
         L.add("    </StackPanel>");
