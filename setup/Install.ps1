@@ -186,10 +186,14 @@ function Get-PclKind([string]$dir) {
     return ''
 }
 
-# PCL 列表里显示的一行：路径 +（类型）
-function Get-PclDirLabel([string]$dir) {
+# PCL 列表里显示的一行：路径 +（类型），正在运行时追加「· 运行中」
+function Get-PclDirLabel([string]$dir, [bool]$running = $false) {
     $kind = Get-PclKind $dir
-    if ($kind) { return $dir + '  （' + $kind + '）' }
+    if ($kind) {
+        if ($running) { return $dir + '  （' + $kind + ' · 运行中）' }
+        return $dir + '  （' + $kind + '）'
+    }
+    if ($running) { return $dir + '  （运行中）' }
     return $dir
 }
 
@@ -231,6 +235,35 @@ function Find-PclDirs {
     $found = New-Object System.Collections.ArrayList
     $seen = @{}
 
+    # 正在运行的 PCL：按进程 exe 路径反推数据目录，最准（多 PCL 时知道用户现在开的是哪一个）
+    $runExes = New-Object System.Collections.ArrayList
+    try {
+        foreach ($pr in @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue)) {
+            if (-not $pr.Name -or $pr.Name -notmatch '(?i)(plain craft launcher|^pcl)') { continue }
+            if ($pr.ExecutablePath) { [void]$runExes.Add([string]$pr.ExecutablePath) }
+        }
+    } catch { }
+    if ($runExes.Count -eq 0) {
+        try {
+            foreach ($gp in @(Get-Process -ErrorAction SilentlyContinue)) {
+                if ($gp.ProcessName -notmatch '(?i)(plain craft launcher|^pcl)') { continue }
+                try {
+                    $ep = $gp.MainModule.FileName
+                    if ($ep) { [void]$runExes.Add([string]$ep) }
+                } catch { }
+            }
+        } catch { }
+    }
+    foreach ($exe in $runExes) {
+        if (-not $exe -or -not (Test-Path -LiteralPath $exe)) { continue }
+        $dir = Get-PclDirFromExe $exe
+        if (-not $dir) { continue }
+        $key = $dir.ToLower()
+        if ($seen.ContainsKey($key)) { continue }
+        $seen[$key] = 1
+        [void]$found.Add((New-Object PSObject -Property @{ Dir = $dir; Exe = $exe; Source = '运行中的 PCL'; Running = $true }))
+    }
+
     $shell = New-Object -ComObject WScript.Shell
     $roots = @()
     foreach ($n in @('Desktop', 'AllUsersDesktop', 'Programs', 'AllUsersPrograms')) {
@@ -254,7 +287,7 @@ function Find-PclDirs {
             $key = $dir.ToLower()
             if ($seen.ContainsKey($key)) { continue }
             $seen[$key] = 1
-            [void]$found.Add((New-Object PSObject -Property @{ Dir = $dir; Exe = $target; Source = '快捷方式' }))
+            [void]$found.Add((New-Object PSObject -Property @{ Dir = $dir; Exe = $target; Source = '快捷方式'; Running = $false }))
         }
     }
 
@@ -286,7 +319,7 @@ function Find-PclDirs {
             $e = @(Get-ChildItem -LiteralPath $g -Filter 'Plain Craft Launcher*.exe' -File -ErrorAction SilentlyContinue)
             if ($e.Count -gt 0) { $exe = $e[0].FullName }
         } catch { }
-        [void]$found.Add((New-Object PSObject -Property @{ Dir = $g; Exe = $exe; Source = '常见位置' }))
+        [void]$found.Add((New-Object PSObject -Property @{ Dir = $g; Exe = $exe; Source = '常见位置'; Running = $false }))
     }
     return $found
 }
@@ -759,7 +792,11 @@ function Show-Check {
 
     Write-Host '=== PCL ==='
     if ($pclDirs.Count -eq 0) { Write-Host '  （没找到：本工具必须配合 PCL2 使用）' }
-    foreach ($p in $pclDirs) { Write-Host ('  ' + $p.Dir + '   [' + (Get-PclKind $p.Dir) + ']   exe=' + $p.Exe + '   [' + $p.Source + ']') }
+    foreach ($p in $pclDirs) {
+        $kind = Get-PclKind $p.Dir
+        if ($p.Running) { $kind += ' · 运行中' }
+        Write-Host ('  ' + $p.Dir + '   [' + $kind + ']   exe=' + $p.Exe + '   [' + $p.Source + ']')
+    }
 
     Write-Host '=== 游戏目录 ==='
     if ($gameDirs.Count -eq 0) { Write-Host '  （没找到）' }
@@ -1094,12 +1131,17 @@ function Show-Ui {
         $script:PclTextToPath = @{}
         $lstPcl.Items.Clear()
         foreach ($p in $pclDirs) {
-            $text = Get-PclDirLabel $p.Dir
+            $text = Get-PclDirLabel $p.Dir ([bool]$p.Running)
             $script:PclTextToPath[$text] = $p.Dir
             [void]$lstPcl.Items.Add($text, $true)
         }
+        $runCount = @($pclDirs | Where-Object { $_.Running }).Count
         if ($pclDirs.Count -gt 0) {
-            $lblPclState.Text = '✓ 已找到 ' + $pclDirs.Count + ' 个 PCL 数据目录，默认都勾上了。'
+            if ($runCount -gt 0) {
+                $lblPclState.Text = '✓ 已找到 ' + $pclDirs.Count + ' 个 PCL 数据目录（' + $runCount + ' 个正在运行），默认都勾上了；装完请关闭并重开 PCL。'
+            } else {
+                $lblPclState.Text = '✓ 已找到 ' + $pclDirs.Count + ' 个 PCL 数据目录，默认都勾上了。'
+            }
             $lblPclState.ForeColor = $C.Ok
         } else {
             $lblPclState.Text = '没有找到 PCL（PCL2 / PCL CE）。请点右边的「浏览 PCL 文件夹…」手动选择，或先打开一次 PCL 再点「重新检测」。'
