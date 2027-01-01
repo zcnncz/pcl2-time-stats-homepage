@@ -744,6 +744,9 @@ public class Refresh {
         List<Recent> recent = new ArrayList<>();
         Map<String, Long> dayTotals = new HashMap<>();
         Map<String, Map<String, Long>> dayInst = new HashMap<>();
+        Map<String, Integer> daySess = new HashMap<>();
+        List<Sess> allSess = new ArrayList<>();
+        long week7Prev;
         LocalDateTime updated = LocalDateTime.now();
     }
 
@@ -961,6 +964,7 @@ public class Refresh {
             long sec = Math.max(0, s.sec);
             String k = s.r + "|" + s.i;      // 目录 + 实例，跨目录同名的实例不会并成一条
             dayTotals.merge(s.d, sec, Long::sum);
+            st.daySess.merge(s.d, 1, Integer::sum);
             dayInst.computeIfAbsent(s.d, x -> new HashMap<>()).merge(k, sec, Long::sum);
             instSess.merge(k, sec, Long::sum);
             String prev = instLast.get(k);
@@ -969,6 +973,7 @@ public class Refresh {
         }
         st.dayTotals = dayTotals;
         st.dayInst = dayInst;
+        st.allSess = allSessions;
         st.sessions = allSessions.size();
 
         List<String> days = new ArrayList<>(dayTotals.keySet());
@@ -982,6 +987,7 @@ public class Refresh {
         st.yesterday = dayTotals.getOrDefault(dayKey(now.minusDays(1)), 0L);
         for (int i = 0; i < 7; i++) st.week7 += dayTotals.getOrDefault(dayKey(now.minusDays(i)), 0L);
         for (int i = 0; i < 30; i++) st.week30 += dayTotals.getOrDefault(dayKey(now.minusDays(i)), 0L);
+        for (int i = 7; i < 14; i++) st.week7Prev += dayTotals.getOrDefault(dayKey(now.minusDays(i)), 0L);
 
         // 存档榜
         for (InstStat is : instStats) {
@@ -1330,7 +1336,7 @@ public class Refresh {
                 if (j > 0) cal.append(",");
                 cal.append("[").append(jsStr(keyLabel(es.get(j).getKey()))).append(",").append(es.get(j).getValue()).append("]");
             }
-            cal.append("]}");
+            cal.append("],\"s\":").append(Math.max(1, st.daySess.getOrDefault(d, 1))).append("}");
         }
         cal.append("}");
 
@@ -1374,33 +1380,50 @@ public class Refresh {
         }
         if (st.saveRows.isEmpty()) saveHtml.append("<tr><td colspan=\"6\" class=\"empty\">没读到存档统计</td></tr>\n");
 
-        // 最近 60 天明细（前 14 天直接显示，其余折叠）
-        StringBuilder dayHtml = new StringBuilder();
-        StringBuilder dayMore = new StringBuilder();
-        String[] wdNames = {"周一", "周二", "周三", "周四", "周五", "周六", "周日"};
-        List<String> rev = new ArrayList<>(days);
-        Collections.reverse(rev);
-        for (int i = 0; i < Math.min(60, rev.size()); i++) {
-            String d = rev.get(i);
-            long v = st.dayTotals.getOrDefault(d, 0L);
-            int pct = (int) Math.round(v * 100.0 / maxDay);
-            Map<String, Long> per = st.dayInst.getOrDefault(d, new HashMap<>());
-            List<Map.Entry<String, Long>> es = new ArrayList<>(per.entrySet());
-            es.sort((x, y) -> Long.compare(y.getValue(), x.getValue()));
-            StringBuilder chips = new StringBuilder();
-            for (Map.Entry<String, Long> e : es) {
-                chips.append("<span class=\"chip\">").append(esc(keyLabel(e.getKey())))
-                        .append("<b>").append(fmtShort(e.getValue())).append("</b></span>");
+        // ✨ streak 与统计卡数据（注入 CARDS，模板端渲染）
+        LocalDate today = st.updated.toLocalDate();
+        int curStreak = 0, maxStreak = 0;
+        LocalDate d0 = today;
+        if (st.dayTotals.getOrDefault(dayKey(d0), 0L) <= 0) d0 = today.minusDays(1);
+        for (LocalDate d = d0; st.dayTotals.getOrDefault(dayKey(d), 0L) > 0; d = d.minusDays(1)) curStreak++;
+        {
+            int run = 0; String prev = null;
+            for (String d : days) {
+                if (prev != null && LocalDate.parse(d).minusDays(1).toString().equals(prev)) run++; else run = 1;
+                if (run > maxStreak) maxStreak = run;
+                prev = d;
             }
-            String wd = wdNames[LocalDate.parse(d).getDayOfWeek().getValue() - 1];
-            StringBuilder item = new StringBuilder();
-            item.append("<div class=\"dayitem\"><div class=\"daymain\"><span class=\"d\">").append(d)
-                    .append("<em class=\"wd\">").append(wd).append("</em></span><span class=\"b\"><i style=\"width:")
-                    .append(pct).append("%\"></i></span><span class=\"num\">").append(fmtDur(v))
-                    .append("</span></div><div class=\"dayinst\">").append(chips).append("</div></div>\n");
-            (i < 14 ? dayHtml : dayMore).append(item);
         }
-        if (rev.isEmpty()) dayHtml.append("<div class=\"empty\">还没有记录</div>\n");
+        long peakSec = 0; String peakDay = "";
+        for (String d : days) if (st.dayTotals.get(d) > peakSec) { peakSec = st.dayTotals.get(d); peakDay = d; }
+        long maxSess = 0, nightSec = 0; int latestEnd = -1;
+        for (Sess s : st.allSess) {
+            long sec = Math.max(0, s.sec);
+            if (sec > maxSess) maxSess = sec;
+            if (s.e != null && s.e > latestEnd) latestEnd = s.e;
+            if (s.s != null && (s.s / 3600) <= 5) nightSec += sec;
+        }
+        String latestStr = latestEnd < 0 ? "—" : pad(latestEnd / 3600) + ":" + pad((latestEnd % 3600) / 60);
+        int nightPct = st.totalSess > 0 ? (int) Math.round(nightSec * 100.0 / st.totalSess) : 0;
+        long avgSess = st.sessions > 0 ? Math.round(st.totalSess / st.sessions) : 0;
+        int sinceDays = st.firstDay.isEmpty() ? 0
+                : (int) (java.time.temporal.ChronoUnit.DAYS.between(LocalDate.parse(st.firstDay), today) + 1);
+        StringBuilder cards = new StringBuilder("{");
+        cards.append("\"today\":").append((long) st.today)
+                .append(",\"yday\":").append((long) st.yesterday)
+                .append(",\"week7\":").append((long) st.week7)
+                .append(",\"week7Prev\":").append(st.week7Prev)
+                .append(",\"peakDay\":").append(jsStr(peakDay))
+                .append(",\"peakSec\":").append(peakSec)
+                .append(",\"sinceDay\":").append(jsStr(st.firstDay))
+                .append(",\"sinceDays\":").append(sinceDays)
+                .append(",\"maxSess\":").append(maxSess)
+                .append(",\"avgSess\":").append(avgSess)
+                .append(",\"latest\":").append(jsStr(latestStr))
+                .append(",\"nightPct\":").append(nightPct)
+                .append(",\"streakCur\":").append(curStreak)
+                .append(",\"streakMax\":").append(maxStreak)
+                .append("}");
 
         String updated = st.updated.format(DateTimeFormatter.ofPattern("yyyy/M/d H:mm:ss"));
         Map<String, String> vars = new HashMap<>();
@@ -1422,8 +1445,7 @@ public class Refresh {
         vars.put("INST_MORE", instMore.toString());
         vars.put("SAVE", saveHtml.toString());
         vars.put("SAVE_MORE", saveMore.toString());
-        vars.put("DAYS", dayHtml.toString());
-        vars.put("DAYS_MORE", dayMore.toString());
+        vars.put("CARDS", cards.toString());
         vars.put("UPDATED", esc(updated));
         String html = fillTemplate(tpl, vars);
 

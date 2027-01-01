@@ -23,14 +23,28 @@ button{font:inherit}
 .hero-label{font-size:12px;opacity:.85;letter-spacing:.5px}
 .hero-big{font-size:40px;line-height:1.15;font-weight:700;margin:4px 0 6px;letter-spacing:.5px;font-variant-numeric:tabular-nums}
 .hero-sub{font-size:13px;opacity:.92}
-.cards{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:16px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:13px 16px;box-shadow:0 1px 2px rgba(16,24,40,.03)}
-.card .k{font-size:12px;color:var(--dim)}
-.card .v{font-size:18px;font-weight:700;margin-top:2px;font-variant-numeric:tabular-nums}
+.hero-streak{position:absolute;right:28px;top:26px;text-align:right}
+.hero-streak .s-big{font-size:26px;font-weight:700;line-height:1.2}
+.hero-streak .s-label{font-size:12px;opacity:.85}
 .panel{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px 20px;margin-bottom:16px;box-shadow:0 2px 10px rgba(16,24,40,.04)}
 .sec-head{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px}
 h2{font-size:15px;margin:0;font-weight:700}
 .sec-note{font-size:12px;color:var(--dim)}
+/* 统计卡 */
+.fun{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.fun .fitem{background:#f8fafc;border:1px solid var(--line);border-radius:12px;padding:12px 14px;text-align:center;position:relative;overflow:hidden}
+.fun .fitem::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--acc,#c9d9ea)}
+.fun .ficon{font-size:17px}
+.fun .fv{font-size:17px;font-weight:700;margin-top:2px;font-variant-numeric:tabular-nums}
+.fun .fk{font-size:12px;color:var(--dim)}
+.fun .fdelta{font-size:11px;margin-top:3px;font-variant-numeric:tabular-nums}
+.fun .fdelta.up{color:#d64541}
+.fun .fdelta.down{color:#2e9e5b}
+.fun .fitem.hl{background:linear-gradient(135deg,#eef5fd,#f8fbff);border-color:#a9c8e8}
+/* 趋势折线 */
+.trend svg{width:100%;height:150px;display:block}
+.trend .axis{font-size:11px;fill:var(--dim)}
+/* 日历 */
 .cal-nav{display:flex;align-items:center;gap:6px}
 .cal-nav strong{min-width:96px;text-align:center;font-size:14px;font-variant-numeric:tabular-nums}
 .cal-nav button{width:28px;height:28px;border:1px solid var(--line);background:#f8fafc;border-radius:8px;cursor:pointer;color:var(--ink);line-height:1;transition:background .12s,border-color .12s}
@@ -51,6 +65,9 @@ h2{font-size:15px;margin:0;font-weight:700}
 .cal-cell .dnum{font-size:12px;font-weight:700;opacity:.82}
 .cal-cell .dval{font-size:12px;font-weight:600}
 .cal-cell.lv0 .dval{opacity:0}
+.cal-cell .dots{display:flex;gap:3px;margin-top:1px}
+.cal-cell .dots i{width:5px;height:5px;border-radius:50%;background:rgba(23,33,43,.35)}
+.cal-cell.lv4 .dots i{background:rgba(255,255,255,.7)}
 .cal-foot{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-top:10px}
 .legend{display:flex;align-items:center;gap:4px;font-size:12px;color:var(--dim)}
 .legend i{width:11px;height:11px;border-radius:3px;display:inline-block;background:#eef1f5}
@@ -68,6 +85,23 @@ h2{font-size:15px;margin:0;font-weight:700}
 .cd-bar{height:6px;background:#eef2f7;border-radius:99px;overflow:hidden}
 .cd-bar i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,#8cbdee,#2f7fd8)}
 .cd-dur{color:var(--dim);font-size:12px;white-space:nowrap;font-variant-numeric:tabular-nums}
+/* 每周回顾 */
+.wkrow{display:grid;grid-template-columns:auto 1fr auto;gap:14px;align-items:center;padding:8px 4px;border-bottom:1px solid var(--line);cursor:default}
+.wkrow:last-child{border-bottom:0}
+.wkrow:hover{background:#f6f9fd;border-radius:8px}
+.wkrow.cur{background:#f4f9ff;border-radius:8px;box-shadow:inset 3px 0 0 var(--accent)}
+.wkrow .rng{font-size:13px;font-weight:600;white-space:nowrap}
+.wkrow .rng em{font-style:normal;font-weight:400;font-size:11px;color:#fff;background:var(--accent);border-radius:99px;padding:0 7px;margin-left:6px;vertical-align:1px}
+.wkrow .rng .mono{color:var(--dim);font-weight:400;font-size:12px;display:block}
+.wkstrip{display:flex;align-items:flex-end;gap:3px;height:30px}
+.wkstrip .wday{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%}
+.wkstrip .wbar{width:100%;border-radius:3px;background:linear-gradient(180deg,#8cbdee,#2f7fd8);min-height:2px}
+.wkstrip .wday.zero .wbar{background:#e7edf4}
+.wkstrip .wday.tdw .wbar{background:linear-gradient(180deg,#ff9f43,#f57f17)}
+.wkrow .sum{text-align:right;white-space:nowrap}
+.wkrow .sum .tot{font-size:14px;font-weight:700;color:var(--accent);font-variant-numeric:tabular-nums}
+.wkrow .sum .sub{font-size:11px;color:var(--dim);font-variant-numeric:tabular-nums}
+/* 表格 */
 .table-wrap{overflow-x:auto}
 table{width:100%;border-collapse:collapse}
 th{font-size:12px;color:var(--dim);font-weight:400;text-align:left;padding:6px 6px;border-bottom:1px solid var(--line);white-space:nowrap}
@@ -85,45 +119,47 @@ tbody tr:hover td{background:#f9fbfd}
 .empty{color:var(--dim);text-align:center;padding:18px 0}
 .more-btn{display:block;width:100%;margin-top:10px;padding:8px 10px;border:1px dashed #c9d7e6;background:#f8fbff;color:var(--accent);border-radius:10px;cursor:pointer;font-size:13px;transition:background .12s,border-color .12s}
 .more-btn:hover{background:#eef5fd;border-color:#a9c8e8}
-.dayitem{padding:9px 2px;border-bottom:1px solid var(--line)}
-.dayitem:last-child{border-bottom:0}
-.daymain{display:grid;grid-template-columns:168px 1fr auto;gap:12px;align-items:center}
-.daymain .d{font-size:13px;font-weight:600;font-variant-numeric:tabular-nums}
-.daymain .wd{font-style:normal;font-weight:400;font-size:12px;color:var(--dim);margin-left:4px}
-.daymain .b{height:7px;background:#eef2f7;border-radius:99px;overflow:hidden;display:block}
-.daymain .b i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,#8cbdee,#2f7fd8)}
-.dayinst{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
-.chip{font-size:12px;color:#526170;background:#f2f5f9;border-radius:99px;padding:1px 9px}
-.chip b{font-weight:600;color:#3b4a59;margin-left:3px}
 footer{color:var(--dim);font-size:12px;text-align:center;margin-top:22px;line-height:1.9}
 @media(max-width:680px){
  .wrap{padding:18px 12px 48px}
  .hero{padding:20px 20px}.hero-big{font-size:32px}
- .cards{grid-template-columns:repeat(2,1fr)}
+ .hero-streak{position:static;text-align:left;margin-top:8px}
+ .fun{grid-template-columns:repeat(2,1fr)}
  .panel{padding:14px 14px}
  .cal-cell{min-height:52px;padding:3px 5px}
  .cal-cell .dval{font-size:11px}
  .cal-week{gap:4px}.cal-grid{gap:4px}
- .daymain{grid-template-columns:1fr auto;gap:6px}
- .daymain .b{grid-column:1/-1;grid-row:2}
+ .wkrow{grid-template-columns:1fr auto;gap:8px}
+ .wkrow .wkstrip{grid-column:1/-1;grid-row:2}
 }
 </style></head><body><div class="wrap">
 <div class="top"><div class="brand"><strong>PCL2 时间统计主页</strong>· 静态分析面板</div><div class="updated">更新于 {{UPDATED}}</div></div>
-<div class="hero"><div class="hero-label">总游玩时间</div><div class="hero-big">{{TOTAL}}</div><div class="hero-sub">共 {{SESSIONS}} 次启动 · 覆盖 {{DAYCOUNT}} 天{{FIRST}} · 折合 {{GAMEDAYS}} 个游戏日{{ROOTS}}</div></div>
-<div class="cards">
-<div class="card"><div class="k">今天</div><div class="v">{{TODAY}}</div></div>
-<div class="card"><div class="k">昨天</div><div class="v">{{YESTERDAY}}</div></div>
-<div class="card"><div class="k">近 7 天</div><div class="v">{{WEEK7}}</div></div>
-<div class="card"><div class="k">近 30 天</div><div class="v">{{WEEK30}}</div></div>
+<div class="hero">
+  <div class="hero-label">总游玩时间</div>
+  <div class="hero-big">{{TOTAL}}</div>
+  <div class="hero-sub">共 {{SESSIONS}} 次启动 · 覆盖 {{DAYCOUNT}} 天{{FIRST}} · 折合 {{GAMEDAYS}} 个游戏日{{ROOTS}}</div>
+  <div class="hero-streak"><div class="s-big" id="streakBig">—</div><div class="s-label" id="streakLbl">连续游玩</div></div>
 </div>
+
+<section class="panel">
+  <div class="sec-head"><h2>✨ 统计卡</h2><span class="sec-note">近期概览与趣味统计</span></div>
+  <div class="fun" id="statGrid"></div>
+</section>
 
 <section class="panel">
 <div class="sec-head"><h2>游玩日历</h2>
 <div class="cal-nav"><button id="calPrev" title="上个月">‹</button><strong id="calTitle"></strong><button id="calNext" title="下个月">›</button><button id="calToday" class="cal-today">回到本月</button></div></div>
 <div class="cal-week"><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span><span>日</span></div>
 <div id="calGrid" class="cal-grid"></div>
-<div class="cal-foot"><div class="legend">少 <i></i><i class="lv1"></i><i class="lv2"></i><i class="lv3"></i><i class="lv4"></i> 多</div><div class="cal-hint">色块越深当天玩得越久 · 点击日期看当天明细</div></div>
+<div class="cal-foot"><div class="legend">少 <i></i><i class="lv1"></i><i class="lv2"></i><i class="lv3"></i><i class="lv4"></i> 多</div><div class="cal-hint">色块越深当天玩得越久 · 点击日期看当天明细 · 圆点=当天启动次数</div></div>
 <div id="calDetail" class="cal-detail"></div>
+</section>
+
+<section class="panel">
+<div class="sec-head"><h2>✨ 每周回顾</h2>
+<div class="cal-nav"><button id="wkPrev" title="上个月">‹</button><strong id="wkTitle"></strong><button id="wkNext" title="下个月">›</button><button id="wkToday" class="cal-today">本月</button></div></div>
+<div class="sec-note" style="margin-bottom:10px">每周一行：日期范围 · 七天柱条 · 合计与打卡 · 悬停看日均和最猛一天，橙色=今天</div>
+<div id="weeksBody"></div>
 </section>
 
 <section class="panel">
@@ -146,17 +182,16 @@ footer{color:var(--dim);font-size:12px;text-align:center;margin-top:22px;line-he
 <button class="more-btn" id="saveBtn" data-more="saveMore" hidden></button>
 </section>
 
-<section class="panel">
-<div class="sec-head"><h2>最近 60 天明细</h2><span class="sec-note">逐日记录与各实例分布</span></div>
-<div class="days">{{DAYS}}</div>
-<div class="days" id="dayMore" hidden>{{DAYS_MORE}}</div>
-<button class="more-btn" id="dayBtn" data-more="dayMore" hidden></button>
+<section class="panel trend">
+  <div class="sec-head"><h2>✨ 近 90 天趋势</h2><span class="sec-note">每日总时长 · 周合计折线</span></div>
+  <div id="trendChart"></div>
 </section>
 
 <footer>数据来自 Minecraft 会话日志（logs/*.log.gz）与存档统计（stats/*.json）<br>会话时长含加载与挂机时间 · 更新于 {{UPDATED}}<br>会话索引：sessions.json · 此页面为静态快照，点主页【更新统计】后重新生成</footer>
 </div>
 <script>
 const CAL = {{CAL}};
+const CARDS = {{CARDS}};
 const TODAY = "{{TODAY_KEY}}";
 (function(){
   var WD = ['周一','周二','周三','周四','周五','周六','周日'];
@@ -185,6 +220,56 @@ const TODAY = "{{TODAY_KEY}}";
   function esc(s){
     return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
   }
+  function fmtDate(k){
+    if (!k) return '—';
+    var dt = new Date(k + 'T00:00:00');
+    return (dt.getMonth() + 1) + ' 月 ' + dt.getDate() + ' 日';
+  }
+
+  // hero streak
+  (function(){
+    var el = document.getElementById('streakBig');
+    if (!el) return;
+    if (CARDS.streakCur > 0) {
+      el.textContent = CARDS.streakCur + ' 天 🔥';
+      document.getElementById('streakLbl').textContent = '连续游玩（当前）· 最长 ' + CARDS.streakMax + ' 天';
+    } else {
+      el.textContent = '0 天';
+      document.getElementById('streakLbl').textContent = '连续游玩 · 历史最长 ' + CARDS.streakMax + ' 天';
+    }
+  })();
+
+  // 统计卡
+  (function(){
+    var grid = document.getElementById('statGrid');
+    if (!grid) return;
+    function delta(a, b, prefix){
+      var diff = a - b;
+      if (diff === 0) return null;
+      return [prefix + (diff > 0 ? '多 ' : '少 ') + fmtDur(Math.abs(diff)), diff > 0 ? 'up' : 'down'];
+    }
+    var d = CARDS;
+    var cards = [
+      {icon:'📅', v:fmtDur(d.today), k:'今天', acc:'#2f7fd8', delta:delta(d.today, d.yday, '比昨天'), hl:1},
+      {icon:'📅', v:fmtDur(d.week7), k:'近 7 天', acc:'#2e9e5b', delta:delta(d.week7, d.week7Prev, '比上周')},
+      {icon:'🏆', v:fmtDate(d.peakDay), k:'最猛的一天 · ' + fmtDur(d.peakSec), acc:'#d64541'},
+      {icon:'🗓️', v:'第 ' + d.sinceDays + ' 天', k:'从 ' + d.sinceDay + ' 陪你到现在', acc:'#2f7fd8'},
+      {icon:'⏱️', v:fmtDur(d.maxSess), k:'最长单次会话', acc:'#f57f17'},
+      {icon:'📊', v:fmtDur(d.avgSess), k:'平均每次时长', acc:'#f57f17'},
+      {icon:'🌙', v:d.latest, k:'最晚玩到', acc:'#5b6b8c'},
+      {icon:'🌚', v:d.nightPct + '%', k:'深夜时段占比（0–6 点）', acc:'#5b6b8c'}
+    ];
+    cards.forEach(function(f){
+      var el = document.createElement('div');
+      el.className = 'fitem' + (f.hl ? ' hl' : '');
+      if (f.acc) el.style.setProperty('--acc', f.acc);
+      el.innerHTML = '<div class="ficon">' + f.icon + '</div><div class="fv">' + f.v + '</div><div class="fk">' + f.k + '</div>'
+        + (f.delta ? '<div class="fdelta ' + f.delta[1] + '">' + (f.delta[1] === 'up' ? '▲ ' : '▼ ') + f.delta[0] + '</div>' : '');
+      grid.appendChild(el);
+    });
+  })();
+
+  // 日历
   var parts = TODAY.split('-');
   var todayY = +parts[0], todayM = +parts[1] - 1;
   var viewY = todayY, viewM = todayM;
@@ -212,11 +297,17 @@ const TODAY = "{{TODAY_KEY}}";
         var key = viewY + '-' + pad2(viewM + 1) + '-' + pad2(d);
         var data = CAL[key];
         var sec = data ? data.t : 0;
+        var dots = '';
+        if (data && data.s > 1) {
+          dots = '<span class="dots">';
+          for (var k = 0; k < Math.min(data.s, 5); k++) dots += '<i></i>';
+          dots += '</span>';
+        }
         var cell = document.createElement('button');
         cell.type = 'button';
         cell.className = 'cal-cell lv' + level(sec) + (key === TODAY ? ' today' : '') + (key === sel ? ' sel' : '');
-        cell.title = key + ' · ' + (sec > 0 ? fmtDur(sec) : '没有游玩记录');
-        cell.innerHTML = '<span class="dnum">' + d + '</span><span class="dval">' + (sec > 0 ? fmtCell(sec) : '0') + '</span>';
+        cell.title = key + ' · ' + (sec > 0 ? fmtDur(sec) + (data.s > 1 ? ' · ' + data.s + ' 次启动' : '') : '没有游玩记录');
+        cell.innerHTML = '<span class="dnum">' + d + '</span><span class="dval">' + (sec > 0 ? fmtCell(sec) : '0') + '</span>' + dots;
         cell.onclick = function(){ sel = key; renderCal(); renderDetail(); };
         grid.appendChild(cell);
       })(d);
@@ -258,6 +349,103 @@ const TODAY = "{{TODAY_KEY}}";
   renderCal();
   renderDetail();
 
+  // 每周回顾（按月筛选，一周一行）
+  function mondayOf(k){
+    var d = new Date(k + 'T00:00:00');
+    d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+    return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
+  }
+  var weeksMap = {};
+  Object.keys(CAL).forEach(function(k){
+    var mon = mondayOf(k);
+    var w = weeksMap[mon] || (weeksMap[mon] = { keys: [], t: 0 });
+    w.keys.push(k);
+    w.t += CAL[k].t;
+  });
+  var weekMons = Object.keys(weeksMap).sort().reverse();
+  function renderWeeks(el, mons){
+    var out = '';
+    mons.forEach(function(mon){
+      var w = weeksMap[mon];
+      var a = new Date(mon + 'T00:00:00');
+      var b = new Date(mon + 'T00:00:00'); b.setDate(b.getDate() + 6);
+      var rng = (a.getMonth() + 1) + '月' + a.getDate() + '日 – ' + (b.getMonth() + 1) + '月' + b.getDate() + '日';
+      var days = [], peak = 0, peakKey = null;
+      for (var i = 0; i < 7; i++) {
+        var dd = new Date(mon + 'T00:00:00'); dd.setDate(dd.getDate() + i);
+        var key = dd.getFullYear() + '-' + pad2(dd.getMonth() + 1) + '-' + pad2(dd.getDate());
+        var sec = CAL[key] ? CAL[key].t : 0;
+        if (sec > peak) { peak = sec; peakKey = key; }
+        days.push([key, sec]);
+      }
+      var isCur = (mon === mondayOf(TODAY));
+      var playedDays = days.filter(function(x){ return x[1] > 0; }).length;
+      var avg = Math.round(w.t / Math.max(1, playedDays));
+      var pd = peakKey ? fmtDate(peakKey) : '–';
+      var tip = '日均 ' + fmtDur(avg) + ' · 最猛 ' + fmtDur(peak) + '（' + pd + '）';
+      var cells = days.map(function(x){
+        var h = x[1] > 0 ? Math.max(8, Math.round(x[1] * 100 / Math.max(1, peak))) : 0;
+        return '<div class="wday' + (x[1] === 0 ? ' zero' : '') + (x[0] === TODAY ? ' tdw' : '') + '" title="' + x[0] + ' · ' + (x[1] > 0 ? fmtDur(x[1]) : '没玩') + '"><div class="wbar" style="height:' + h + '%"></div></div>';
+      }).join('');
+      out += '<div class="wkrow' + (isCur ? ' cur' : '') + '" title="' + tip + '"><div><span class="rng">' + rng + (isCur ? '<em>本周</em>' : '') + '</span><span class="mono">' + tip + '</span></div>'
+        + '<div class="wkstrip">' + cells + '</div>'
+        + '<div class="sum"><div class="tot">' + fmtDur(w.t) + '</div><div class="sub">打卡 ' + playedDays + '/7 天</div></div></div>';
+    });
+    el.innerHTML = out;
+    if (!mons.length) el.innerHTML = '<div class="empty">这个月没有游玩记录</div>';
+  }
+  var wkY = todayY, wkM = todayM;
+  function weeksOfMonth(y, m){
+    var m1 = new Date(y, m, 1), mLast = new Date(y, m + 1, 0);
+    m1.setHours(0, 0, 0, 0); mLast.setHours(0, 0, 0, 0);
+    return weekMons.filter(function(mon){
+      var a = new Date(mon + 'T00:00:00');
+      var b = new Date(mon + 'T00:00:00'); b.setDate(b.getDate() + 6);
+      return a <= mLast && b >= m1;
+    });
+  }
+  function renderWk(){
+    document.getElementById('wkTitle').textContent = wkY + '年' + (wkM + 1) + '月';
+    renderWeeks(document.getElementById('weeksBody'), weeksOfMonth(wkY, wkM));
+  }
+  document.getElementById('wkPrev').onclick = function(){ wkM--; if (wkM < 0) { wkM = 11; wkY--; } renderWk(); };
+  document.getElementById('wkNext').onclick = function(){ wkM++; if (wkM > 11) { wkM = 0; wkY++; } renderWk(); };
+  document.getElementById('wkToday').onclick = function(){ wkY = todayY; wkM = todayM; renderWk(); };
+  renderWk();
+
+  // 近 90 天趋势（周合计折线，内联 SVG）
+  (function(){
+    var el = document.getElementById('trendChart');
+    if (!el) return;
+    var mons = weekMons.slice(-13);
+    var weeks = mons.map(function(mon){ return [mon, Math.round(weeksMap[mon].t / 360) / 10]; }); // 小时
+    if (!weeks.length) { el.innerHTML = '<div class="empty">还没有记录</div>'; return; }
+    var W = 880, H = 150, P = 18;
+    var vals = weeks.map(function(x){ return x[1]; });
+    var vmax = Math.max.apply(null, vals), vmin = Math.min.apply(null, vals);
+    if (vmax === vmin) { vmax = vmin + 1; }
+    var pts = weeks.map(function(x, i){
+      var x0 = P + i * ((W - P * 2) / Math.max(1, weeks.length - 1));
+      var y0 = H - P - ((x[1] - vmin) / (vmax - vmin)) * (H - P * 2);
+      return [x0, y0, x[1]];
+    });
+    var path = pts.map(function(p, i){ return (i ? 'L' : 'M') + p[0].toFixed(1) + ',' + p[1].toFixed(1); }).join('');
+    var svg = '<svg viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none">';
+    svg += '<path d="' + path + 'L' + pts[pts.length - 1][0].toFixed(1) + ',' + (H - P) + 'L' + P + ',' + (H - P) + 'Z" fill="rgba(75,154,232,.12)"/>';
+    svg += '<path d="' + path + '" fill="none" stroke="#2f7fd8" stroke-width="2.5" stroke-linejoin="round"/>';
+    pts.forEach(function(p, i){
+      var a = new Date(weeks[i][0] + 'T00:00:00');
+      svg += '<circle cx="' + p[0].toFixed(1) + '" cy="' + p[1].toFixed(1) + '" r="3" fill="#2f7fd8"><title>' + (a.getMonth() + 1) + '月' + a.getDate() + '日那周 · ' + p[2] + ' 小时</title></circle>';
+    });
+    var a0 = new Date(weeks[0][0] + 'T00:00:00');
+    var a1 = new Date(weeks[weeks.length - 1][0] + 'T00:00:00');
+    svg += '<text class="axis" x="' + P + '" y="' + (H - 2) + '">' + (a0.getMonth() + 1) + '月</text>';
+    svg += '<text class="axis" x="' + (W - P - 30) + '" y="' + (H - 2) + '">' + (a1.getMonth() + 1) + '月</text>';
+    svg += '</svg>';
+    el.innerHTML = svg;
+  })();
+
+  // 折叠按钮
   document.querySelectorAll('.more-btn').forEach(function(btn){
     var target = document.getElementById(btn.getAttribute('data-more'));
     if (!target) return;
