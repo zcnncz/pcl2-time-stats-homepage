@@ -6,7 +6,7 @@
      ============================================================ -->
 
 <!-- ==================== 祝贺卡片 ==================== -->
-<local:MyCard Title="🎉 祝贺 PCL 恢复下载功能" Margin="0,0,0,15">
+<local:MyCard Title="🎉 祝贺 PCL 恢复下载功能" Margin="0,0,0,15" CanSwap="True">
     <StackPanel Margin="25,40,23,15">
         <TextBlock FontSize="14" Foreground="{DynamicResource ColorBrush2}" TextWrapping="Wrap"
                    Text="新年快乐！祝贺 PCL 恢复 MC 下载功能，登录正版账号就能下载 MC、安装整合包。感谢龙腾猫跃和所有贡献者的付出！" />
