@@ -31,9 +31,6 @@ public class Refresh {
     };
     static final String X0 = "<!-- ===== 统计卡片 开始（自动生成，改这里会被覆盖） ===== -->";
     static final String X1 = "<!-- ===== 统计卡片 结束 ===== -->";
-    static final String B0 = "<!-- ===== 祝贺卡片 开始 ===== -->";
-    static final String B1 = "<!-- ===== 祝贺卡片 结束 ===== -->";
-    static final String BANNER_OFF = "banner.hidden";
 
     static Path DIR, DATA, HOME, INDEX, PANEL, TPL, XAML_TPL;
     static final List<Path> CLI_PCL_DIRS = new ArrayList<>();   // --pcl（可重复多次）
@@ -1272,20 +1269,6 @@ public class Refresh {
             }
             head = t.substring(0, a);
             tail = t.substring(b + X1.length());
-        }
-        // 祝贺卡片：补上「不再显示」按钮的脚本路径；数据目录里有 banner.hidden 标记就把整张卡片去掉
-        if (head != null) {
-            String dismiss = esc("\"" + DIR.resolve("refresh.vbs") + "\" /dismiss");
-            head = head.replace("{{DISMISS_BANNER}}", dismiss);
-            if (Files.exists(DIR.resolve(BANNER_OFF))) {
-                int c0 = head.indexOf(B0), c1 = head.indexOf(B1);
-                if (c0 >= 0 && c1 > c0) {
-                    int end = c1 + B1.length();
-                    if (end < head.length() && head.charAt(end) == '\n') end++;
-                    if (end < head.length() && head.charAt(end) == '\r') end++;
-                    head = head.substring(0, c0) + head.substring(end);
-                }
-            }
         }
         // 每个 PCL 的「可点击启动目录」来自它自己的 LaunchFolderSelect；
         // 本目录这份主页快照用第一个 PCL 的（没找到 PCL 就都不标可点击）

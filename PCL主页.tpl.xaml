@@ -5,17 +5,13 @@
      · PCL 实际读取的是「PCL 数据目录\Custom.xaml」，refresh.jar 每次写完会同步过去。
      ============================================================ -->
 
-<!-- ===== 祝贺卡片 开始 ===== -->
+<!-- ==================== 祝贺卡片 ==================== -->
 <local:MyCard Title="🎉 祝贺 PCL 恢复下载功能" Margin="0,0,0,15">
     <StackPanel Margin="25,40,23,15">
         <TextBlock FontSize="14" Foreground="{DynamicResource ColorBrush2}" TextWrapping="Wrap"
                    Text="新年快乐！祝贺 PCL 恢复 MC 下载功能，登录正版账号就能下载 MC、安装整合包。感谢龙腾猫跃和所有贡献者的付出！" />
-        <local:MyListItem Margin="-5,8,-5,0" Logo="pack://application:,,,/images/Blocks/RedstoneLampOff.png"
-                          Title="✕ 不再显示这条祝贺" Info="点一下关掉，再点【刷新主页】就消失，以后不再出现"
-                          EventType="打开文件" EventData="wscript.exe|{{DISMISS_BANNER}}" Type="Clickable" />
     </StackPanel>
 </local:MyCard>
-<!-- ===== 祝贺卡片 结束 ===== -->
 
 <!-- ==================== 欢迎横幅 ==================== -->
 <local:MyCard Title="主页" Margin="0,0,0,15">
