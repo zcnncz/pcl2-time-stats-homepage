@@ -5,26 +5,20 @@
      · PCL 实际读取的是「PCL 数据目录\Custom.xaml」，refresh.jar 每次写完会同步过去。
      ============================================================ -->
 
-<!-- ==================== 庆祝横幅 ==================== -->
-<local:MyCard Title="🎉 PCL 恢复下载功能" Margin="0,0,0,15">
+<!-- ==================== 欢迎横幅（含 PCL 恢复下载祝贺） ==================== -->
+<local:MyCard Title="主页" Margin="0,0,0,15">
     <StackPanel Margin="25,40,23,15">
-        <TextBlock FontSize="14" TextWrapping="Wrap" Foreground="{DynamicResource ColorBrush2}"
-                   Text="新年快乐！PCL 已恢复 MC 下载与资源一键安装：登录正版账号就能正常下载 MC、安装整合包，Mod 支持一键安装 / 更新并自动补齐前置。欢迎回来，感谢龙腾猫跃和所有贡献者！" />
+        <TextBlock FontSize="26" FontWeight="Bold" Foreground="{DynamicResource ColorBrush1}" Text="欢迎回来！" />
+        <TextBlock FontSize="14" Foreground="{DynamicResource ColorBrush2}" Margin="0,8,0,0" TextWrapping="Wrap"
+                   Text="数字来自本地会话日志与存档统计，点【更新统计】重算一次，再点【刷新主页】让 PCL 重新读取。" />
+        <TextBlock FontSize="14" Foreground="{DynamicResource ColorBrush2}" Margin="0,14,0,0" TextWrapping="Wrap"
+                   Text="🎉 新年快乐！PCL 已恢复 MC 下载与资源一键安装：登录正版账号就能正常下载 MC、安装整合包，Mod 支持一键安装 / 更新并自动补齐前置。感谢龙腾猫跃和所有贡献者！" />
         <local:MyListItem Margin="-5,12,-5,0" Logo="pack://application:,,,/images/Blocks/RedstoneLampOn.png"
                           Title="查看 PCL 更新公告" Info="龙腾猫跃 · 2027 新年更新"
                           EventType="打开网页" EventData="https://www.bilibili.com/opus/1288117974116335636" Type="Clickable" />
         <local:MyListItem Margin="-5,10,-5,0" Logo="pack://application:,,,/images/Blocks/GoldBlock.png"
                           Title="前往 PCL 官网下载" Info="https://meloong.com/PCL"
                           EventType="打开网页" EventData="https://meloong.com/PCL" Type="Clickable" />
-    </StackPanel>
-</local:MyCard>
-
-<!-- ==================== 欢迎横幅 ==================== -->
-<local:MyCard Title="主页" Margin="0,0,0,15">
-    <StackPanel Margin="25,40,23,15">
-        <TextBlock FontSize="26" FontWeight="Bold" Foreground="{DynamicResource ColorBrush1}" Text="欢迎回来！" />
-        <TextBlock FontSize="14" Foreground="{DynamicResource ColorBrush2}" Margin="0,8,0,0" TextWrapping="Wrap"
-                   Text="数字来自本地会话日志与存档统计，点【更新统计】重算一次，再点【刷新主页】让 PCL 重新读取。" />
     </StackPanel>
 </local:MyCard>
 
