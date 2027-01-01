@@ -1389,6 +1389,7 @@ public class Refresh {
         {
             int run = 0; String prev = null;
             for (String d : days) {
+                if (st.dayTotals.getOrDefault(d, 0L) <= 0) continue;   // 0 秒的会话不算打卡，与当前连续天数口径一致
                 if (prev != null && LocalDate.parse(d).minusDays(1).toString().equals(prev)) run++; else run = 1;
                 if (run > maxStreak) maxStreak = run;
                 prev = d;

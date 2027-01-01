@@ -98,6 +98,8 @@ h2{font-size:15px;margin:0;font-weight:700}
 .wkstrip .wbar{width:100%;border-radius:3px;background:linear-gradient(180deg,#8cbdee,#2f7fd8);min-height:2px}
 .wkstrip .wday.zero .wbar{background:#e7edf4}
 .wkstrip .wday.tdw .wbar{background:linear-gradient(180deg,#ff9f43,#f57f17)}
+.wkstrip .wday.out{opacity:.22}
+.wkstrip .wday.out .wbar{background:#e7edf4}
 .wkrow .sum{text-align:right;white-space:nowrap}
 .wkrow .sum .tot{font-size:14px;font-weight:700;color:var(--accent);font-variant-numeric:tabular-nums}
 .wkrow .sum .sub{font-size:11px;color:var(--dim);font-variant-numeric:tabular-nums}
@@ -251,7 +253,7 @@ const TODAY = "{{TODAY_KEY}}";
     var d = CARDS;
     var cards = [
       {icon:'📅', v:fmtDur(d.today), k:'今天', acc:'#2f7fd8', delta:delta(d.today, d.yday, '比昨天'), hl:1},
-      {icon:'📅', v:fmtDur(d.week7), k:'近 7 天', acc:'#2e9e5b', delta:delta(d.week7, d.week7Prev, '比上周')},
+      {icon:'📅', v:fmtDur(d.week7), k:'近 7 天', acc:'#2e9e5b', delta:delta(d.week7, d.week7Prev, '比前 7 天')},
       {icon:'🏆', v:fmtDate(d.peakDay), k:'最猛的一天 · ' + fmtDur(d.peakSec), acc:'#d64541'},
       {icon:'🗓️', v:'第 ' + d.sinceDays + ' 天', k:'从 ' + d.sinceDay + ' 陪你到现在', acc:'#2f7fd8'},
       {icon:'⏱️', v:fmtDur(d.maxSess), k:'最长单次会话', acc:'#f57f17'},
@@ -349,10 +351,14 @@ const TODAY = "{{TODAY_KEY}}";
   renderCal();
   renderDetail();
 
-  // 每周回顾（按月筛选，一周一行）
+  // 每周回顾（按月看，一周一行；跨月的周只统计本月内的天数，不会在两个月份重复算）
   function mondayOf(k){
     var d = new Date(k + 'T00:00:00');
     d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+    return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
+  }
+  function addDays(k, n){
+    var d = new Date(k + 'T00:00:00'); d.setDate(d.getDate() + n);
     return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
   }
   var weeksMap = {};
@@ -362,48 +368,56 @@ const TODAY = "{{TODAY_KEY}}";
     w.keys.push(k);
     w.t += CAL[k].t;
   });
-  var weekMons = Object.keys(weeksMap).sort().reverse();
-  function renderWeeks(el, mons){
-    var out = '';
-    mons.forEach(function(mon){
-      var w = weeksMap[mon];
-      var a = new Date(mon + 'T00:00:00');
-      var b = new Date(mon + 'T00:00:00'); b.setDate(b.getDate() + 6);
-      var rng = (a.getMonth() + 1) + '月' + a.getDate() + '日 – ' + (b.getMonth() + 1) + '月' + b.getDate() + '日';
-      var days = [], peak = 0, peakKey = null;
+  function weekTotal(mon){ return weeksMap[mon] ? weeksMap[mon].t : 0; }
+  var curWeekMon = mondayOf(TODAY);
+  function weeksOfMonth(y, m){
+    var mStart = y + '-' + pad2(m + 1) + '-01';
+    var mEnd = y + '-' + pad2(m + 1) + '-' + pad2(new Date(y, m + 1, 0).getDate());
+    var rows = [], totalPlay = 0;
+    for (var mon = mondayOf(mStart); mon <= mEnd && mon <= curWeekMon; mon = addDays(mon, 7)) {
+      var items = [];
       for (var i = 0; i < 7; i++) {
-        var dd = new Date(mon + 'T00:00:00'); dd.setDate(dd.getDate() + i);
-        var key = dd.getFullYear() + '-' + pad2(dd.getMonth() + 1) + '-' + pad2(dd.getDate());
-        var sec = CAL[key] ? CAL[key].t : 0;
-        if (sec > peak) { peak = sec; peakKey = key; }
-        days.push([key, sec]);
+        var key = addDays(mon, i);
+        if (key < mStart || key > mEnd) items.push([key, -1]);        // 不在本月：灰掉，不统计
+        else if (key > TODAY) items.push([key, -2]);                 // 还没到：灰掉，不统计
+        else items.push([key, CAL[key] ? CAL[key].t : 0]);
       }
-      var isCur = (mon === mondayOf(TODAY));
-      var playedDays = days.filter(function(x){ return x[1] > 0; }).length;
-      var avg = Math.round(w.t / Math.max(1, playedDays));
+      var t = 0;
+      items.forEach(function(x){ if (x[1] > 0) t += x[1]; });
+      totalPlay += t;
+      rows.push({ mon: mon, items: items, t: t });
+    }
+    rows.reverse();   // 新的在上面
+    if (!rows.length || totalPlay <= 0) return [];   // 这个月还没玩过就不列空行
+    return rows;
+  }
+  function renderWeeks(el, rows){
+    var out = '';
+    rows.forEach(function(row){
+      var items = row.items;
+      var inDays = items.filter(function(x){ return x[1] >= 0; });
+      var peak = 0, peakKey = null;
+      items.forEach(function(x){ if (x[1] > peak) { peak = x[1]; peakKey = x[0]; } });
+      var playedDays = inDays.filter(function(x){ return x[1] > 0; }).length;
+      var avg = Math.round(row.t / Math.max(1, playedDays));
       var pd = peakKey ? fmtDate(peakKey) : '–';
       var tip = '日均 ' + fmtDur(avg) + ' · 最猛 ' + fmtDur(peak) + '（' + pd + '）';
-      var cells = days.map(function(x){
+      var a = new Date(inDays[0][0] + 'T00:00:00');
+      var b = new Date(inDays[inDays.length - 1][0] + 'T00:00:00');
+      var rng = (a.getMonth() + 1) + '月' + a.getDate() + '日 – ' + (b.getMonth() + 1) + '月' + b.getDate() + '日';
+      var isCur = (row.mon === curWeekMon);
+      var cells = items.map(function(x){
+        if (x[1] < 0) return '<div class="wday out"><div class="wbar" style="height:0"></div></div>';
         var h = x[1] > 0 ? Math.max(8, Math.round(x[1] * 100 / Math.max(1, peak))) : 0;
         return '<div class="wday' + (x[1] === 0 ? ' zero' : '') + (x[0] === TODAY ? ' tdw' : '') + '" title="' + x[0] + ' · ' + (x[1] > 0 ? fmtDur(x[1]) : '没玩') + '"><div class="wbar" style="height:' + h + '%"></div></div>';
       }).join('');
       out += '<div class="wkrow' + (isCur ? ' cur' : '') + '" title="' + tip + '"><div><span class="rng">' + rng + (isCur ? '<em>本周</em>' : '') + '</span><span class="mono">' + tip + '</span></div>'
         + '<div class="wkstrip">' + cells + '</div>'
-        + '<div class="sum"><div class="tot">' + fmtDur(w.t) + '</div><div class="sub">打卡 ' + playedDays + '/7 天</div></div></div>';
+        + '<div class="sum"><div class="tot">' + fmtDur(row.t) + '</div><div class="sub">打卡 ' + playedDays + '/' + inDays.length + ' 天</div></div></div>';
     });
-    el.innerHTML = out;
-    if (!mons.length) el.innerHTML = '<div class="empty">这个月没有游玩记录</div>';
+    el.innerHTML = out || '<div class="empty">这个月没有游玩记录</div>';
   }
   var wkY = todayY, wkM = todayM;
-  function weeksOfMonth(y, m){
-    var m1 = new Date(y, m, 1), mLast = new Date(y, m + 1, 0);
-    m1.setHours(0, 0, 0, 0); mLast.setHours(0, 0, 0, 0);
-    return weekMons.filter(function(mon){
-      var a = new Date(mon + 'T00:00:00');
-      var b = new Date(mon + 'T00:00:00'); b.setDate(b.getDate() + 6);
-      return a <= mLast && b >= m1;
-    });
-  }
   function renderWk(){
     document.getElementById('wkTitle').textContent = wkY + '年' + (wkM + 1) + '月';
     renderWeeks(document.getElementById('weeksBody'), weeksOfMonth(wkY, wkM));
@@ -413,14 +427,15 @@ const TODAY = "{{TODAY_KEY}}";
   document.getElementById('wkToday').onclick = function(){ wkY = todayY; wkM = todayM; renderWk(); };
   renderWk();
 
-  // 近 90 天趋势（周合计折线，内联 SVG）
+  // 近 90 天趋势（最近 13 周，周合计折线，含未游玩的 0 周，内联 SVG）
   (function(){
     var el = document.getElementById('trendChart');
     if (!el) return;
-    var mons = weekMons.slice(-13);
-    var weeks = mons.map(function(mon){ return [mon, Math.round(weeksMap[mon].t / 360) / 10]; }); // 小时
-    if (!weeks.length) { el.innerHTML = '<div class="empty">还没有记录</div>'; return; }
-    var W = 880, H = 150, P = 18;
+    var mons = [];
+    for (var i = 12; i >= 0; i--) mons.push(addDays(curWeekMon, -7 * i));   // 从旧到新
+    var weeks = mons.map(function(mon){ return [mon, Math.round(weekTotal(mon) / 360) / 10]; }); // 小时
+    if (!Object.keys(CAL).length) { el.innerHTML = '<div class="empty">还没有记录</div>'; return; }
+    var W = Math.max(320, Math.round(el.clientWidth || 880)), H = 150, P = 18;
     var vals = weeks.map(function(x){ return x[1]; });
     var vmax = Math.max.apply(null, vals), vmin = Math.min.apply(null, vals);
     if (vmax === vmin) { vmax = vmin + 1; }
@@ -430,7 +445,7 @@ const TODAY = "{{TODAY_KEY}}";
       return [x0, y0, x[1]];
     });
     var path = pts.map(function(p, i){ return (i ? 'L' : 'M') + p[0].toFixed(1) + ',' + p[1].toFixed(1); }).join('');
-    var svg = '<svg viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none">';
+    var svg = '<svg viewBox="0 0 ' + W + ' ' + H + '" width="100%" height="150">';
     svg += '<path d="' + path + 'L' + pts[pts.length - 1][0].toFixed(1) + ',' + (H - P) + 'L' + P + ',' + (H - P) + 'Z" fill="rgba(75,154,232,.12)"/>';
     svg += '<path d="' + path + '" fill="none" stroke="#2f7fd8" stroke-width="2.5" stroke-linejoin="round"/>';
     pts.forEach(function(p, i){
