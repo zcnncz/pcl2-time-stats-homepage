@@ -16,9 +16,6 @@
         <local:MyListItem Margin="-5,12,-5,0" Logo="pack://application:,,,/images/Blocks/RedstoneLampOn.png"
                           Title="查看 PCL 更新公告" Info="龙腾猫跃 · 2027 新年更新"
                           EventType="打开网页" EventData="https://www.bilibili.com/opus/1288117974116335636" Type="Clickable" />
-        <local:MyListItem Margin="-5,10,-5,0" Logo="pack://application:,,,/images/Blocks/GoldBlock.png"
-                          Title="前往 PCL 官网下载" Info="https://meloong.com/PCL"
-                          EventType="打开网页" EventData="https://meloong.com/PCL" Type="Clickable" />
     </StackPanel>
 </local:MyCard>
 
