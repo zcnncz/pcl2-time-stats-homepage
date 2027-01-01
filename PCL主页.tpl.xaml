@@ -12,7 +12,7 @@
         <TextBlock FontSize="14" Foreground="{DynamicResource ColorBrush2}" Margin="0,8,0,0" TextWrapping="Wrap"
                    Text="数字来自本地会话日志与存档统计，点【更新统计】重算一次，再点【刷新主页】让 PCL 重新读取。" />
         <TextBlock FontSize="14" Foreground="{DynamicResource ColorBrush2}" Margin="0,14,0,0" TextWrapping="Wrap"
-                   Text="🎉 新年快乐！PCL 已恢复 MC 下载与资源一键安装：登录正版账号就能正常下载 MC、安装整合包，Mod 支持一键安装 / 更新并自动补齐前置。感谢龙腾猫跃和所有贡献者！" />
+                   Text="新年快乐！PCL 已恢复 MC 下载功能，登录正版账号就能正常下载 MC、安装整合包。感谢龙腾猫跃和所有贡献者！" />
         <local:MyListItem Margin="-5,12,-5,0" Logo="pack://application:,,,/images/Blocks/RedstoneLampOn.png"
                           Title="查看 PCL 更新公告" Info="龙腾猫跃 · 2027 新年更新"
                           EventType="打开网页" EventData="https://www.bilibili.com/opus/1288117974116335636" Type="Clickable" />
