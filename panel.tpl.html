@@ -373,7 +373,7 @@ const TODAY = "{{TODAY_KEY}}";
   function weeksOfMonth(y, m){
     var mStart = y + '-' + pad2(m + 1) + '-01';
     var mEnd = y + '-' + pad2(m + 1) + '-' + pad2(new Date(y, m + 1, 0).getDate());
-    var rows = [], totalPlay = 0;
+    var rows = [];
     for (var mon = mondayOf(mStart); mon <= mEnd && mon <= curWeekMon; mon = addDays(mon, 7)) {
       var items = [];
       for (var i = 0; i < 7; i++) {
@@ -384,11 +384,10 @@ const TODAY = "{{TODAY_KEY}}";
       }
       var t = 0;
       items.forEach(function(x){ if (x[1] > 0) t += x[1]; });
-      totalPlay += t;
       rows.push({ mon: mon, items: items, t: t });
     }
+    rows = rows.filter(function(r){ return r.t > 0; });   // 没玩过的周不显示
     rows.reverse();   // 新的在上面
-    if (!rows.length || totalPlay <= 0) return [];   // 这个月还没玩过就不列空行
     return rows;
   }
   function renderWeeks(el, rows){
