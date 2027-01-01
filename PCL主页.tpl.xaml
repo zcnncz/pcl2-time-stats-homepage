@@ -21,7 +21,10 @@
 <!-- ==================== 常用网址 ==================== -->
 <local:MyCard Title="常用网址" Margin="0,10,0,0" CanSwap="True">
     <StackPanel Margin="25,40,25,20">
-        <local:MyListItem Margin="-5,0,-5,0" Logo="pack://application:,,,/images/Blocks/Grass.png"
+        <local:MyListItem Margin="-5,0,-5,0" Logo="pack://application:,,,/images/Blocks/RedstoneLampOn.png"
+                          Title="PCL 官网下载" Info="🎉 已恢复 MC 下载与资源一键安装：登录正版账号即可下载，Mod 一键装 / 更新"
+                          EventType="打开网页" EventData="https://meloong.com/PCL" Type="Clickable" />
+        <local:MyListItem Margin="-5,14,-5,0" Logo="pack://application:,,,/images/Blocks/Grass.png"
                           Title="Minecraft 官网" Info="Minecraft 官方网站"
                           EventType="打开网页" EventData="https://www.minecraft.net/zh-hans" Type="Clickable" />
         <local:MyListItem Margin="-5,14,-5,0" Logo="pack://application:,,,/images/Blocks/GoldBlock.png"
