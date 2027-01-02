@@ -18,7 +18,7 @@
 ## 1. 原理（先看懂再动手）
 
 ```
-<PCL 数据目录>\（例如 .minecraft\PCL\ 或 PCLCE 的 PCL\）
+<PCL 数据目录>\（通常是 exe 同级的 PCL\ 文件夹，里面放 Setup.ini / config.v1.yml 和 Custom.xaml）
   Setup.ini  或 config.v1.yml     ← PCL 设置（UiCustomType 决定主页来源）
   Custom.xaml                     ← PCL 读的自定义主页（PCL CE 若存在 Custom.axaml 则优先读它）
 数据目录\（默认 <PCL 数据目录的上一层>\MCPlaytimeTracker\data）
@@ -59,7 +59,7 @@ Test-Path "<游戏目录>\versions"
 3. exe 所在目录的**上一级目录**；
 4. PCL CE 再兜底：`%USERPROFILE%\PCLCE`（系统安装或 exe 目录不可写时 CE 会退到这里）。
 
-- PCL2：exe 常在 `.minecraft\Plain Craft Launcher 2.exe`，数据目录是旁边的 `.minecraft\PCL\`（里面有 `Setup.ini`），**不是** `.minecraft\`，也不是 exe 所在目录本身。
+- PCL2 的常见布局：`Plain Craft Launcher 2.exe`、`PCL\` 文件夹、`.minecraft\` 文件夹**都在同一层**（例如 `D:\yx\mc\Plain Craft Launcher 2.exe`、`D:\yx\mc\PCL\`、`D:\yx\mc\.minecraft\`）。数据目录是 exe 同级的 `PCL\`（里面有 `Setup.ini`），**不是** exe 所在目录本身，也**不是** `.minecraft\`；`.minecraft\` 是游戏目录（含 `versions`）。
 - PCL CE：数据目录通常是 exe 所在目录下的 `PCL\`（里面有 `config.v1.yml`）；系统安装或 exe 目录不可写时才在 `%USERPROFILE%\PCLCE`。
 - **不要把 `%APPDATA%\PCLCE`、`%LOCALAPPDATA%\PCLCE` 当作数据目录候选**：CE 里这两个是共享数据/缓存目录，不放 `config.v1.yml` 和主页文件。
 - 用户给的是 exe 或 `.lnk` 快捷方式时：`.lnk` 用 `WScript.Shell.CreateShortcut(...).TargetPath` 解析出 exe，再按上面 1→2→3 找。
