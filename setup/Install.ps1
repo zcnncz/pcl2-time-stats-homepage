@@ -186,14 +186,31 @@ function Get-PclKind([string]$dir) {
     return ''
 }
 
-# PCL 列表里显示的一行：路径 +（类型），正在运行时追加「· 运行中」
-function Get-PclDirLabel([string]$dir, [bool]$running = $false) {
+# 严格识别「PCL 安装目录」：目录里既有 PCL / PCL CE 的 exe，又有 PCL\ 数据文件夹（含 Setup.ini 或 config.v1.yml）
+# 命中返回 @{ Dir = 数据目录; Exe = exe 路径 }，否则返回 $null
+function Get-PclStrictFromRoot([string]$root) {
+    if (-not $root) { return $null }
+    if (-not (Test-Path -LiteralPath $root -PathType Container)) { return $null }
+    $data = Join-Path $root 'PCL'
+    if (-not (Test-PclDataDir $data)) { return $null }
+    $exe = ''
+    try {
+        $cands = @(Get-ChildItem -LiteralPath $root -Filter '*.exe' -File -ErrorAction SilentlyContinue |
+            Where-Object { $_.Name -match '(?i)^(plain craft launcher|pcl)' })
+        if ($cands.Count -gt 0) { $exe = $cands[0].FullName }
+    } catch { }
+    if (-not $exe) { return $null }
+    return (New-Object PSObject -Property @{ Dir = $data; Exe = $exe })
+}
+
+# PCL 列表里显示的一行：路径 +（类型[ · 运行中][ · 可能误判]）
+function Get-PclDirLabel([string]$dir, [bool]$running = $false, [bool]$maybeWrong = $false) {
     $kind = Get-PclKind $dir
-    if ($kind) {
-        if ($running) { return $dir + '  （' + $kind + ' · 运行中）' }
-        return $dir + '  （' + $kind + '）'
-    }
-    if ($running) { return $dir + '  （运行中）' }
+    $tags = @()
+    if ($kind) { $tags += $kind }
+    if ($running) { $tags += '运行中' }
+    if ($maybeWrong) { $tags += '可能误判' }
+    if ($tags.Count -gt 0) { return $dir + '  （' + ($tags -join ' · ') + '）' }
     return $dir
 }
 
@@ -333,44 +350,33 @@ function Find-PclDirs {
             }
         } catch { }
     }
-    foreach ($exe in $runExes) {
-        if (-not $exe -or -not (Test-Path -LiteralPath $exe)) { continue }
-        $dir = Get-PclDirFromExe $exe
-        if (-not $dir) { continue }
-        $key = $dir.ToLower()
-        if ($seen.ContainsKey($key)) { continue }
-        $seen[$key] = 1
-        [void]$found.Add((New-Object PSObject -Property @{ Dir = $dir; Exe = $exe; Source = '运行中的 PCL'; Running = $true }))
-    }
 
-    $shell = New-Object -ComObject WScript.Shell
-    $roots = @()
-    foreach ($n in @('Desktop', 'AllUsersDesktop', 'Programs', 'AllUsersPrograms')) {
-        try {
-            $v = $shell.SpecialFolders($n)
-            if ($v) { $roots += $v }
-        } catch { }
-    }
-    $tb = Join-Path $env:APPDATA 'Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar'
-    if (Test-Path -LiteralPath $tb) { $roots += $tb }
-
-    foreach ($r in $roots) {
-        foreach ($f in (Get-LnkFiles $r 2)) {
-            $target = ''
-            try { $target = $shell.CreateShortcut($f).TargetPath } catch { }
-            if (-not $target) { continue }
-            if ($target -notmatch '(?i)pcl|plain craft') { continue }
-            if (-not (Test-Path -LiteralPath $target)) { continue }
-            $dir = Get-PclDirFromExe $target
-            if (-not $dir) { continue }
-            $key = $dir.ToLower()
-            if ($seen.ContainsKey($key)) { continue }
-            $seen[$key] = 1
-            [void]$found.Add((New-Object PSObject -Property @{ Dir = $dir; Exe = $target; Source = '快捷方式'; Running = $false }))
+    # 快捷方式的目标 exe（先只收集，后面统一判定）
+    $lnkTargets = New-Object System.Collections.ArrayList
+    try {
+        $shell = New-Object -ComObject WScript.Shell
+        $roots = @()
+        foreach ($n in @('Desktop', 'AllUsersDesktop', 'Programs', 'AllUsersPrograms')) {
+            try {
+                $v = $shell.SpecialFolders($n)
+                if ($v) { $roots += $v }
+            } catch { }
         }
-    }
+        $tb = Join-Path $env:APPDATA 'Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar'
+        if (Test-Path -LiteralPath $tb) { $roots += $tb }
+        foreach ($r in $roots) {
+            foreach ($f in (Get-LnkFiles $r 2)) {
+                $target = ''
+                try { $target = $shell.CreateShortcut($f).TargetPath } catch { }
+                if (-not $target) { continue }
+                if ($target -notmatch '(?i)pcl|plain craft') { continue }
+                if (-not (Test-Path -LiteralPath $target)) { continue }
+                if (-not $lnkTargets.Contains($target)) { [void]$lnkTargets.Add($target) }
+            }
+        }
+    } catch { }
 
-    # 常见位置 + 安装器自己所在目录往上找
+    # 常见位置 + 安装器自己所在目录往上找（老规则的猜测列表，保留作兜底）
     $guess = @(
         (Join-Path ([Environment]::GetFolderPath('Desktop')) 'PCL'),
         (Join-Path ([Environment]::GetFolderPath('Desktop')) 'PCL2'),
@@ -388,6 +394,54 @@ function Find-PclDirs {
             foreach ($s in @(Get-ChildItem -LiteralPath $up -Directory -ErrorAction SilentlyContinue)) { $guess += $s.FullName }
         } catch { }
     }
+
+    # ---- 第一轮（优先）：严格规则——目录里既有 PCL / PCL CE 的 exe，又有 PCL\ 数据文件夹（含 Setup.ini / config.v1.yml） ----
+    $strictRoots = @()
+    foreach ($exe in $runExes) { $d = Split-Path -Parent ([string]$exe); if ($d) { $strictRoots += $d } }
+    foreach ($t in $lnkTargets) { $d = Split-Path -Parent ([string]$t); if ($d) { $strictRoots += $d } }
+    $desk = [Environment]::GetFolderPath('Desktop')
+    if ($desk) { $strictRoots += $desk }
+    foreach ($g in $guess) { if ($g) { $strictRoots += $g } }
+    foreach ($root in $strictRoots) {
+        if (-not $root) { continue }
+        $rk = 'root:' + $root.TrimEnd('\').ToLower()
+        if ($seen.ContainsKey($rk)) { continue }
+        $seen[$rk] = 1
+        $st = Get-PclStrictFromRoot $root
+        if (-not $st) { continue }
+        $key = $st.Dir.ToLower()
+        if ($seen.ContainsKey($key)) { continue }
+        $seen[$key] = 1
+        $isRun = $false
+        foreach ($exe in $runExes) {
+            if ($exe -and ((Split-Path -Parent ([string]$exe)).TrimEnd('\') -ieq $root.TrimEnd('\'))) { $isRun = $true }
+        }
+        [void]$found.Add((New-Object PSObject -Property @{ Dir = $st.Dir; Exe = $st.Exe; Source = '自动识别（exe + PCL 文件夹）'; Running = $isRun; Strict = $true }))
+    }
+
+    # ---- 第二轮：老规则全部保留，命中的条目 Strict=$false（界面标「可能误判」） ----
+    foreach ($exe in $runExes) {
+        if (-not $exe -or -not (Test-Path -LiteralPath $exe)) { continue }
+        $dir = Get-PclDirFromExe $exe
+        if (-not $dir) { continue }
+        $key = $dir.ToLower()
+        if ($seen.ContainsKey($key)) {
+            foreach ($f in $found) { if ($f.Dir.ToLower() -eq $key) { $f.Running = $true } }
+            continue
+        }
+        $seen[$key] = 1
+        [void]$found.Add((New-Object PSObject -Property @{ Dir = $dir; Exe = $exe; Source = '运行中的 PCL'; Running = $true; Strict = $false }))
+    }
+
+    foreach ($target in $lnkTargets) {
+        $dir = Get-PclDirFromExe $target
+        if (-not $dir) { continue }
+        $key = $dir.ToLower()
+        if ($seen.ContainsKey($key)) { continue }
+        $seen[$key] = 1
+        [void]$found.Add((New-Object PSObject -Property @{ Dir = $dir; Exe = [string]$target; Source = '快捷方式'; Running = $false; Strict = $false }))
+    }
+
     foreach ($g in $guess) {
         if (-not $g) { continue }
         if (-not (Test-PclDataDir $g)) { continue }
@@ -399,7 +453,7 @@ function Find-PclDirs {
             $e = @(Get-ChildItem -LiteralPath $g -Filter 'Plain Craft Launcher*.exe' -File -ErrorAction SilentlyContinue)
             if ($e.Count -gt 0) { $exe = $e[0].FullName }
         } catch { }
-        [void]$found.Add((New-Object PSObject -Property @{ Dir = $g; Exe = $exe; Source = '常见位置'; Running = $false }))
+        [void]$found.Add((New-Object PSObject -Property @{ Dir = $g; Exe = $exe; Source = '常见位置'; Running = $false; Strict = $false }))
     }
     return $found
 }
@@ -945,9 +999,12 @@ function Show-Check {
     Write-Host '=== PCL ==='
     if ($pclDirs.Count -eq 0) { Write-Host '  （没找到：本工具必须配合 PCL2 使用）' }
     foreach ($p in $pclDirs) {
+        $tags = @()
         $kind = Get-PclKind $p.Dir
-        if ($p.Running) { $kind += ' · 运行中' }
-        Write-Host ('  ' + $p.Dir + '   [' + $kind + ']   exe=' + $p.Exe + '   [' + $p.Source + ']')
+        if ($kind) { $tags += $kind }
+        if ($p.Running) { $tags += '运行中' }
+        if (-not $p.Strict) { $tags += '可能误判' }
+        Write-Host ('  ' + $p.Dir + '   [' + ($tags -join ' · ') + ']   exe=' + $p.Exe + '   [' + $p.Source + ']')
     }
 
     Write-Host '=== 游戏目录 ==='
@@ -1287,14 +1344,17 @@ function Show-Ui {
             $foundPcl = @(Find-PclDirs)
             $added = 0
             $runCount = 0
+            $maybeCount = 0
             foreach ($p in $foundPcl) {
                 if ($p.Running) { $runCount++ }
+                $isMaybe = -not [bool]$p.Strict
+                if ($isMaybe) { $maybeCount++ }
                 $already = $false
                 foreach ($t in $script:PclTextToPath.Keys) {
                     if ($script:PclTextToPath[$t] -eq $p.Dir) { $already = $true; break }
                 }
                 if ($already) { continue }
-                $text = Get-PclDirLabel $p.Dir ([bool]$p.Running)
+                $text = Get-PclDirLabel $p.Dir ([bool]$p.Running) $isMaybe
                 $script:PclTextToPath[$text] = $p.Dir
                 [void]$lstPcl.Items.Add($text, $true)
                 $added++
@@ -1303,7 +1363,9 @@ function Show-Ui {
                 if ($added -gt 0) {
                     $extra = ''
                     if ($runCount -gt 0) { $extra = '（其中 ' + $runCount + ' 个正在运行）' }
-                    $lblPclState.Text = '✓ 自动识别到 ' + $foundPcl.Count + ' 个 PCL 数据目录' + $extra + '，已勾选。'
+                    $maybeTip = ''
+                    if ($maybeCount -gt 0) { $maybeTip = '；' + $maybeCount + ' 个标了「可能误判」，请确认' }
+                    $lblPclState.Text = '✓ 自动识别到 ' + $foundPcl.Count + ' 个 PCL 数据目录' + $extra + '，已勾选' + $maybeTip + '。'
                 } else {
                     $lblPclState.Text = '✓ 自动识别完成：找到的 PCL 都已经在列表里了。'
                 }
