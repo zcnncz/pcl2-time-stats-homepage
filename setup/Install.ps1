@@ -1091,7 +1091,7 @@ function Show-Ui {
 
     # ---------- 第 1 页：找到 PCL2 ----------
     $p1.Controls.Add((New-Lbl '先确认你的 PCL' 32 10 696 32 $f16b $C.Text))
-    $p1.Controls.Add((New-Lbl '先找到 PCL：原版 PCL2 和社区版 PCL CE 都支持，列表会标出类型；请点右边「浏览 PCL 文件夹…」自己选，或点「自动识别」。' 32 44 700 22 $f10 $C.Sub))
+    $p1.Controls.Add((New-Lbl '先找到 PCL：原版 PCL2 和社区版 PCL CE 都支持，列表会标出类型；请点右边「选择 PCL 程序…」选它的 exe（如 Plain Craft Launcher 2.exe），或点「自动识别」。' 32 44 700 22 $f10 $C.Sub))
 
     $lblPclState = New-Lbl '' 32 74 700 24 $f10 $C.Text
     $p1.Controls.Add($lblPclState)
@@ -1106,7 +1106,7 @@ function Show-Ui {
     $lstPcl.HorizontalScrollbar = $true
     $p1.Controls.Add($lstPcl)
 
-    $btnPclAdd = New-Btn '浏览 PCL 文件夹…' 136 34 'primary'
+    $btnPclAdd = New-Btn '选择 PCL 程序…' 136 34 'primary'
     $btnPclAdd.Location = New-Object System.Drawing.Point(604, 104)
     $p1.Controls.Add($btnPclAdd)
     $btnPclDel = New-Btn '移除选中' 136 34 'ghost'
@@ -1116,7 +1116,7 @@ function Show-Ui {
     $btnPclAuto.Location = New-Object System.Drawing.Point(604, 188)
     $p1.Controls.Add($btnPclAuto)
 
-    $p1.Controls.Add((New-Lbl "不知道 PCL 在哪？右键桌面上的 PCL 快捷方式 →「打开文件所在的位置」，选那个文件夹（或旁边的 PCL 文件夹），里面能看到 Setup.ini 或 config.v1.yml。`r`n也可以先打开一次 PCL，再点右边的「自动识别」；手动选好的 PCL 会保留在列表里，不会被自动识别清掉。" 32 276 708 64 $f9 $C.Muted))
+    $p1.Controls.Add((New-Lbl "不知道 PCL 的 exe 在哪？右键桌面上的 PCL 快捷方式 →「打开文件所在的位置」，选里面的 PCL 程序（如 Plain Craft Launcher 2.exe 或 PCL CE 的 exe），数据目录会自动识别。`r`n也可以先打开一次 PCL，再点右边的「自动识别」；手动选好的 PCL 会保留在列表里，不会被自动识别清掉。" 32 276 708 64 $f9 $C.Muted))
 
     # ---------- 第 2 页：选游戏目录 ----------
     $p2.Controls.Add((New-Lbl '选择 Minecraft 游戏目录' 32 10 696 32 $f16b $C.Text))
@@ -1304,11 +1304,11 @@ function Show-Ui {
                 }
                 $lblPclState.ForeColor = $C.Ok
             } else {
-                $lblPclState.Text = '没有自动识别到 PCL（PCL2 / PCL CE）。请点「浏览 PCL 文件夹…」手动选择（里面有 Setup.ini 或 config.v1.yml 的那个文件夹）。'
+                $lblPclState.Text = '没有自动识别到 PCL（PCL2 / PCL CE）。请点「选择 PCL 程序…」手动选它的 exe，或先打开一次 PCL 再点「自动识别」。'
                 $lblPclState.ForeColor = $C.Err
             }
         } elseif ($lstPcl.Items.Count -eq 0) {
-            $lblPclState.Text = '还没有选择 PCL：请点右边「浏览 PCL 文件夹…」手动选择，或点「自动识别」让程序帮你找。'
+            $lblPclState.Text = '还没有选择 PCL：请点右边「选择 PCL 程序…」选 PCL 的 exe，或点「自动识别」让程序帮你找。'
             $lblPclState.ForeColor = $C.Sub
         }
 
@@ -1363,7 +1363,7 @@ function Show-Ui {
         $n = $script:WizStep
         if ($n -eq 0) {
             if ($lstPcl.CheckedItems.Count -eq 0) {
-                $lblPclState.Text = '✗ 必须先选择并勾选一个 PCL（PCL2 或 PCL CE）才能继续。请点「浏览 PCL 文件夹…」手动选，或点「自动识别」。'
+                $lblPclState.Text = '✗ 必须先选择并勾选一个 PCL（PCL2 或 PCL CE）才能继续。请点「选择 PCL 程序…」选它的 exe，或点「自动识别」。'
                 $lblPclState.ForeColor = $C.Err
                 return
             }
@@ -1417,12 +1417,32 @@ function Show-Ui {
     })
 
     $btnPclAdd.Add_Click({
-        $dlg = New-Object System.Windows.Forms.FolderBrowserDialog
-        $dlg.Description = '选择 PCL 数据目录（里面有 Setup.ini 或 config.v1.yml）'
+        $dlg = New-Object System.Windows.Forms.OpenFileDialog
+        $dlg.Title = '选择 PCL 程序（如 Plain Craft Launcher 2.exe）'
+        $dlg.Filter = 'PCL 程序 (*.exe)|*.exe|所有文件 (*.*)|*.*'
         if ($dlg.ShowDialog() -ne 'OK') { return }
-        $p = $dlg.SelectedPath.TrimEnd('\')
-        if (-not (Test-PclDataDir $p)) {
-            $lblPclState.Text = '✗ 这个文件夹里没有 Setup.ini 或 config.v1.yml，不像是 PCL 的文件夹。请重新选（里面有 Setup.ini 或 config.v1.yml）。'
+        $exe = $dlg.FileName
+        if (-not $exe -or -not (Test-Path -LiteralPath $exe)) {
+            $lblPclState.Text = '✗ 找不到这个程序，请重新选择 PCL 的 exe。'
+            $lblPclState.ForeColor = $C.Err
+            return
+        }
+        # 从 exe 位置反推 PCL 数据目录（同目录、子目录或上一层里的 Setup.ini / config.v1.yml）
+        $p = Get-PclDirFromExe $exe
+        if (-not $p) {
+            # PCL CE 以系统方式安装时，数据目录可能在 %APPDATA%\PCLCE 等常见位置；仅当恰好有一个可用时兜底
+            $leafExe = Split-Path -Leaf $exe
+            if ($leafExe -match '(?i)pcl|plain craft') {
+                $cands = @()
+                foreach ($c in @((Join-Path $env:APPDATA 'PCLCE'), (Join-Path $env:LOCALAPPDATA 'PCLCE'), (Join-Path $env:USERPROFILE 'PCLCE'))) {
+                    if ($c -and (Test-PclDataDir $c)) { $cands += $c }
+                }
+                $uniq = @($cands | Select-Object -Unique)
+                if ($uniq.Count -eq 1) { $p = $uniq[0] }
+            }
+        }
+        if (-not $p) {
+            $lblPclState.Text = '✗ 在这个程序附近找不到 PCL 数据目录（Setup.ini 或 config.v1.yml）。请确认选的是 PCL 程序本体（如 Plain Craft Launcher 2.exe），或改用「自动识别」。'
             $lblPclState.ForeColor = $C.Err
             return
         }
@@ -1436,7 +1456,8 @@ function Show-Ui {
             $script:PclTextToPath[$text] = $p
             [void]$lstPcl.Items.Add($text, $true)
         }
-        $lblPclState.Text = '✓ 已加入：' + $p + '（' + $kind + '，现在勾选了 ' + $lstPcl.CheckedItems.Count + ' 个 PCL）'
+        $exeLeaf = Split-Path -Leaf $exe
+        $lblPclState.Text = '✓ 已从 ' + $exeLeaf + ' 加入：' + $p + '（' + $kind + '，勾选 ' + $lstPcl.CheckedItems.Count + ' 个）'
         $lblPclState.ForeColor = $C.Ok
         $pclPaths = @()
         foreach ($t in $lstPcl.CheckedItems) {
@@ -1446,7 +1467,7 @@ function Show-Ui {
         $cur = $tbData.Text.Trim()
         if (-not $cur -or $cur -eq $script:LastDefaultData) { $tbData.Text = $newDefault }
         $script:LastDefaultData = $newDefault
-        & $detectCore   # 重新按选中的 PCL 就近找游戏目录（状态行保持上面的「已加入」提示）
+        & $detectCore   # 重新按选中的 PCL 就近找游戏目录
     })
 
     $btnPclDel.Add_Click({
