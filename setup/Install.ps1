@@ -1091,7 +1091,7 @@ function Show-Ui {
 
     # ---------- 第 1 页：找到 PCL2 ----------
     $p1.Controls.Add((New-Lbl '先确认你的 PCL' 32 10 696 32 $f16b $C.Text))
-    $p1.Controls.Add((New-Lbl '先找到 PCL：原版 PCL2 和社区版 PCL CE 都支持，列表会标出类型；自动找到的已勾上，没有就点右边手动选。' 32 44 700 22 $f10 $C.Sub))
+    $p1.Controls.Add((New-Lbl '先找到 PCL：原版 PCL2 和社区版 PCL CE 都支持，列表会标出类型；请点右边「浏览 PCL 文件夹…」自己选，或点「自动识别」。' 32 44 700 22 $f10 $C.Sub))
 
     $lblPclState = New-Lbl '' 32 74 700 24 $f10 $C.Text
     $p1.Controls.Add($lblPclState)
@@ -1106,17 +1106,17 @@ function Show-Ui {
     $lstPcl.HorizontalScrollbar = $true
     $p1.Controls.Add($lstPcl)
 
-    $btnPclAdd = New-Btn '浏览 PCL 文件夹…' 136 34 'ghost'
+    $btnPclAdd = New-Btn '浏览 PCL 文件夹…' 136 34 'primary'
     $btnPclAdd.Location = New-Object System.Drawing.Point(604, 104)
     $p1.Controls.Add($btnPclAdd)
     $btnPclDel = New-Btn '移除选中' 136 34 'ghost'
     $btnPclDel.Location = New-Object System.Drawing.Point(604, 146)
     $p1.Controls.Add($btnPclDel)
-    $btnPclRedetect = New-Btn '重新检测' 136 34 'default'
-    $btnPclRedetect.Location = New-Object System.Drawing.Point(604, 188)
-    $p1.Controls.Add($btnPclRedetect)
+    $btnPclAuto = New-Btn '自动识别' 136 34 'ghost'
+    $btnPclAuto.Location = New-Object System.Drawing.Point(604, 188)
+    $p1.Controls.Add($btnPclAuto)
 
-    $p1.Controls.Add((New-Lbl "找不到 PCL？先打开一次 PCL（PCL2 或 PCL CE），再回来点「重新检测」，通常就能自动找到。`r`n还是不行：右键桌面上的 PCL 快捷方式 →「打开文件所在的位置」，那个文件夹（或它旁边的 PCL 文件夹）里能看到 Setup.ini 或 config.v1.yml，回来点「浏览 PCL 文件夹…」选它。" 32 276 708 64 $f9 $C.Muted))
+    $p1.Controls.Add((New-Lbl "不知道 PCL 在哪？右键桌面上的 PCL 快捷方式 →「打开文件所在的位置」，选那个文件夹（或旁边的 PCL 文件夹），里面能看到 Setup.ini 或 config.v1.yml。`r`n也可以先打开一次 PCL，再点右边的「自动识别」；手动选好的 PCL 会保留在列表里，不会被自动识别清掉。" 32 276 708 64 $f9 $C.Muted))
 
     # ---------- 第 2 页：选游戏目录 ----------
     $p2.Controls.Add((New-Lbl '选择 Minecraft 游戏目录' 32 10 696 32 $f16b $C.Text))
@@ -1273,32 +1273,52 @@ function Show-Ui {
         $lblFoot.ForeColor = $C.Muted
     }
 
-    $detect = {
-        $pclDirs = @(Find-PclDirs)
-        $pclPaths = @($pclDirs | ForEach-Object { $_.Dir })
-        if ($pclPaths.Count -gt 0) { $gameDirs = @(Find-GameDirs -PclDirs $pclPaths) }
+    $detectCore = {
+        param([switch]$WithPcl)
+        if (-not $script:PclTextToPath) { $script:PclTextToPath = @{} }
+
+        # 默认不自动识别 PCL：只有点「自动识别」按钮（-WithPcl）才去找，找到的追加进列表并勾上
+        if ($WithPcl) {
+            $foundPcl = @(Find-PclDirs)
+            $added = 0
+            $runCount = 0
+            foreach ($p in $foundPcl) {
+                if ($p.Running) { $runCount++ }
+                $already = $false
+                foreach ($t in $script:PclTextToPath.Keys) {
+                    if ($script:PclTextToPath[$t] -eq $p.Dir) { $already = $true; break }
+                }
+                if ($already) { continue }
+                $text = Get-PclDirLabel $p.Dir ([bool]$p.Running)
+                $script:PclTextToPath[$text] = $p.Dir
+                [void]$lstPcl.Items.Add($text, $true)
+                $added++
+            }
+            if ($foundPcl.Count -gt 0) {
+                if ($added -gt 0) {
+                    $extra = ''
+                    if ($runCount -gt 0) { $extra = '（其中 ' + $runCount + ' 个正在运行）' }
+                    $lblPclState.Text = '✓ 自动识别到 ' + $foundPcl.Count + ' 个 PCL 数据目录' + $extra + '，已勾选。'
+                } else {
+                    $lblPclState.Text = '✓ 自动识别完成：找到的 PCL 都已经在列表里了。'
+                }
+                $lblPclState.ForeColor = $C.Ok
+            } else {
+                $lblPclState.Text = '没有自动识别到 PCL（PCL2 / PCL CE）。请点「浏览 PCL 文件夹…」手动选择（里面有 Setup.ini 或 config.v1.yml 的那个文件夹）。'
+                $lblPclState.ForeColor = $C.Err
+            }
+        } elseif ($lstPcl.Items.Count -eq 0) {
+            $lblPclState.Text = '还没有选择 PCL：请点右边「浏览 PCL 文件夹…」手动选择，或点「自动识别」让程序帮你找。'
+            $lblPclState.ForeColor = $C.Sub
+        }
+
+        # 当前列表里勾上的 PCL（用来就近找游戏目录、算默认安装位置）
+        $selPclPaths = @()
+        foreach ($t in $script:PclTextToPath.Keys) { $selPclPaths += [string]$script:PclTextToPath[$t] }
+
+        if ($selPclPaths.Count -gt 0) { $gameDirs = @(Find-GameDirs -PclDirs $selPclPaths) }
         else { $gameDirs = @(Find-GameDirs) }
         $javaList = @(Find-JavaCandidates -GameDirs $gameDirs)
-
-        $script:PclTextToPath = @{}
-        $lstPcl.Items.Clear()
-        foreach ($p in $pclDirs) {
-            $text = Get-PclDirLabel $p.Dir ([bool]$p.Running)
-            $script:PclTextToPath[$text] = $p.Dir
-            [void]$lstPcl.Items.Add($text, $true)
-        }
-        $runCount = @($pclDirs | Where-Object { $_.Running }).Count
-        if ($pclDirs.Count -gt 0) {
-            if ($runCount -gt 0) {
-                $lblPclState.Text = '✓ 已找到 ' + $pclDirs.Count + ' 个 PCL 数据目录（' + $runCount + ' 个正在运行），默认都勾上了；装完请关闭并重开 PCL。'
-            } else {
-                $lblPclState.Text = '✓ 已找到 ' + $pclDirs.Count + ' 个 PCL 数据目录，默认都勾上了。'
-            }
-            $lblPclState.ForeColor = $C.Ok
-        } else {
-            $lblPclState.Text = '没有找到 PCL（PCL2 / PCL CE）。请点右边的「浏览 PCL 文件夹…」手动选择，或先打开一次 PCL 再点「重新检测」。'
-            $lblPclState.ForeColor = $C.Err
-        }
 
         $script:GameTextToPath = @{}
         $lstGame.Items.Clear()
@@ -1332,7 +1352,7 @@ function Show-Ui {
             $lblJava.ForeColor = $C.Err
         }
 
-        $newDefault = Get-DefaultDataDir $pclPaths
+        $newDefault = Get-DefaultDataDir $selPclPaths
         $cur = $tbData.Text.Trim()
         if (-not $cur -or $cur -eq $script:LastDefaultData) { $tbData.Text = $newDefault }
         $script:LastDefaultData = $newDefault
@@ -1343,7 +1363,7 @@ function Show-Ui {
         $n = $script:WizStep
         if ($n -eq 0) {
             if ($lstPcl.CheckedItems.Count -eq 0) {
-                $lblPclState.Text = '✗ 必须先找到并勾选一个 PCL（PCL2 或 PCL CE）才能继续。没有的话点「浏览 PCL 文件夹…」手动选。'
+                $lblPclState.Text = '✗ 必须先选择并勾选一个 PCL（PCL2 或 PCL CE）才能继续。请点「浏览 PCL 文件夹…」手动选，或点「自动识别」。'
                 $lblPclState.ForeColor = $C.Err
                 return
             }
@@ -1426,6 +1446,7 @@ function Show-Ui {
         $cur = $tbData.Text.Trim()
         if (-not $cur -or $cur -eq $script:LastDefaultData) { $tbData.Text = $newDefault }
         $script:LastDefaultData = $newDefault
+        & $detectCore   # 重新按选中的 PCL 就近找游戏目录（状态行保持上面的「已加入」提示）
     })
 
     $btnPclDel.Add_Click({
@@ -1442,12 +1463,12 @@ function Show-Ui {
             $lblPclState.Text = '✓ 已移除一个，还剩 ' + $lstPcl.CheckedItems.Count + ' 个 PCL。'
             $lblPclState.ForeColor = $C.Ok
         } else {
-            $lblPclState.Text = '✗ 还没有可用的 PCL，必须找到并勾选 PCL 才能继续。'
+            $lblPclState.Text = '✗ 还没有可用的 PCL，必须选择并勾选 PCL 才能继续。'
             $lblPclState.ForeColor = $C.Err
         }
     })
 
-    $btnPclRedetect.Add_Click($detect)
+    $btnPclAuto.Add_Click({ & $detectCore -WithPcl })
 
     $btnGameAdd.Add_Click({
         $dlg = New-Object System.Windows.Forms.FolderBrowserDialog
@@ -1642,9 +1663,12 @@ function Show-Ui {
     if ($script:Smoke) {
         $form.Show()
         [System.Windows.Forms.Application]::DoEvents()
-        & $detect
+        & $detectCore
         [System.Windows.Forms.Application]::DoEvents()
-        Write-Host ('SMOKE 步骤=' + $script:WizStep + ' PCL=' + $lstPcl.Items.Count + '/' + $lstPcl.CheckedItems.Count + ' [' + (($lstPcl.CheckedItems | ForEach-Object { $_ }) -join ' | ') + '] 状态=' + $lblPclState.Text)
+        Write-Host ('SMOKE 初始 PCL=' + $lstPcl.Items.Count + '/' + $lstPcl.CheckedItems.Count + ' 状态=' + $lblPclState.Text)
+        & $detectCore -WithPcl
+        [System.Windows.Forms.Application]::DoEvents()
+        Write-Host ('SMOKE 自动识别后 PCL=' + $lstPcl.Items.Count + '/' + $lstPcl.CheckedItems.Count + ' [' + (($lstPcl.CheckedItems | ForEach-Object { $_ }) -join ' | ') + '] 状态=' + $lblPclState.Text)
         if ($lstPcl.CheckedItems.Count -gt 0) {
             $btnNext.PerformClick()
             [System.Windows.Forms.Application]::DoEvents()
@@ -1664,7 +1688,7 @@ function Show-Ui {
         return
     }
 
-    $form.Add_Shown($detect)
+    $form.Add_Shown({ & $detectCore })
     [void]$form.ShowDialog()
 }
 
