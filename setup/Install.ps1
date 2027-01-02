@@ -985,6 +985,7 @@ function Show-Ui {
     $fontName = 'Microsoft YaHei UI'
     $f9 = New-Object System.Drawing.Font($fontName, 9)
     $f10 = New-Object System.Drawing.Font($fontName, 10)
+    $f11b = New-Object System.Drawing.Font($fontName, 11, [System.Drawing.FontStyle]::Bold)
     $f16b = New-Object System.Drawing.Font($fontName, 16, [System.Drawing.FontStyle]::Bold)
 
     function New-Lbl([string]$text, [int]$x, [int]$y, [int]$w, [int]$h, $font, $color) {
@@ -1106,14 +1107,15 @@ function Show-Ui {
     $lstPcl.HorizontalScrollbar = $true
     $p1.Controls.Add($lstPcl)
 
-    $btnPclAdd = New-Btn '选择 PCL 程序…' 136 34 'primary'
+    $btnPclAdd = New-Btn '选择 PCL 程序…' 136 42 'primary'
+    $btnPclAdd.Font = $f11b
     $btnPclAdd.Location = New-Object System.Drawing.Point(604, 104)
     $p1.Controls.Add($btnPclAdd)
     $btnPclDel = New-Btn '移除选中' 136 34 'ghost'
-    $btnPclDel.Location = New-Object System.Drawing.Point(604, 146)
+    $btnPclDel.Location = New-Object System.Drawing.Point(604, 156)
     $p1.Controls.Add($btnPclDel)
     $btnPclAuto = New-Btn '自动识别' 136 34 'ghost'
-    $btnPclAuto.Location = New-Object System.Drawing.Point(604, 188)
+    $btnPclAuto.Location = New-Object System.Drawing.Point(604, 198)
     $p1.Controls.Add($btnPclAuto)
 
     $p1.Controls.Add((New-Lbl "不知道 PCL 的 exe 在哪？右键桌面上的 PCL 快捷方式 →「打开文件所在的位置」，选里面的 PCL 程序（如 Plain Craft Launcher 2.exe 或 PCL CE 的 exe），数据目录会自动识别。`r`n也可以先打开一次 PCL，再点右边的「自动识别」；手动选好的 PCL 会保留在列表里，不会被自动识别清掉。" 32 276 708 64 $f9 $C.Muted))
