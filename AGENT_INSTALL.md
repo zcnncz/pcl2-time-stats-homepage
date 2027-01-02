@@ -62,8 +62,9 @@ Test-Path "<游戏目录>\versions"
 - PCL2 的常见布局：`Plain Craft Launcher 2.exe`、`PCL\` 文件夹、`.minecraft\` 文件夹**都在同一层**（例如 `D:\yx\mc\Plain Craft Launcher 2.exe`、`D:\yx\mc\PCL\`、`D:\yx\mc\.minecraft\`）。数据目录是 exe 同级的 `PCL\`（里面有 `Setup.ini`），**不是** exe 所在目录本身，也**不是** `.minecraft\`；`.minecraft\` 是游戏目录（含 `versions`）。
 - PCL CE：数据目录通常是 exe 所在目录下的 `PCL\`（里面有 `config.v1.yml`）；系统安装或 exe 目录不可写时才在 `%USERPROFILE%\PCLCE`。
 - **不要把 `%APPDATA%\PCLCE`、`%LOCALAPPDATA%\PCLCE` 当作数据目录候选**：CE 里这两个是共享数据/缓存目录，不放 `config.v1.yml` 和主页文件。
-- 用户给的是 exe 或 `.lnk` 快捷方式时：`.lnk` 用 `WScript.Shell.CreateShortcut(...).TargetPath` 解析出 exe，再按上面 1→2→3 找。
+- 用户给的是 exe 或 `.lnk` 快捷方式时：`.lnk` 用 PowerShell 取目标 exe：`(New-Object -ComObject WScript.Shell).CreateShortcut('<lnk 的完整路径>').TargetPath`（VBScript 风格的 `WScript.Shell.CreateShortcut(...)` 在 PowerShell 里不能直接跑），拿到 exe 后再按上面 1→2→3 找。
 - 判断标准只有一个：该目录里**有 `Setup.ini` 或 `config.v1.yml`**。找不到就凭这四条问用户，不要乱猜。
+- 少见布局提醒：exe 直接放在 `PCL\` 文件夹**里面**这种结构不符合「exe 与 `PCL\` 同级」的严格规则，安装器的自动识别会把它落到兜底规则并标「可能误判」；但手动选 exe 不受影响（上面 1→2→3 的第 1 条就能命中）。
 
 ### 找游戏目录
 
@@ -71,7 +72,7 @@ Test-Path "<游戏目录>\versions"
 
 ### 找 Java（**不要扫盘**）
 
-按下面顺序，命中即停（和安装器 `Find-JavaCandidates` 一致）：
+按下面顺序收集候选；**必须是 17 或更高的 Java**——命中 17+ 才停，低于 17 的先记下来、继续往下找，全部找完都没有 17+ 才报错并询问用户（安装器 `Find-JavaCandidates` 也是收集全部候选后按主版本号从高到低取最高的，不要拿第一个候选凑数）：
 
 1. `$env:JAVA_HOME\bin\javaw.exe`；
 2. `Get-Command java, javaw -ErrorAction SilentlyContinue`（或 `where.exe java` / `where.exe javaw`——**不要写 `where java`**，PowerShell 里 `where` 是 `Where-Object` 的别名，会报错）；
@@ -100,7 +101,7 @@ refresh.jar   refresh.vbs   PCL主页.tpl.xaml   panel.tpl.html
 
 ## 4. 备份原文件（动 PCL 目录之前必须做）
 
-在 `数据目录\备份\` 下保存（时间取 `yyyyMMdd_HHmmss`；内容相同的已有备份可跳过）：
+在 `数据目录\备份\` 下保存（时间取 `yyyyMMdd_HHmmss`）：
 
 | 原文件（在 PCL 目录里） | 备份成（`数据目录\备份\` 里） |
 | --- | --- |
@@ -110,6 +111,8 @@ refresh.jar   refresh.vbs   PCL主页.tpl.xaml   panel.tpl.html
 | `config.v1.yml`（存在才备） | `Config_<PCL目录名>_<时间>.yml` |
 
 有多个 PCL 目录就各备各的（文件名里的 `<PCL目录名>` 取目录叶子名）。备份失败要停下来报错，不要继续覆盖。
+
+**重装 / 重跑时不要重复备份同一类文件**：`数据目录\备份\` 里只要已经有该 PCL 的同前缀备份（例如已有 `Custom_<目录名>_*.xaml`），就跳过，保住**第一次**装之前保存的原文件——装过一次之后 PCL 里的 `Custom.xaml` / `Setup.ini` 已经是生成的主页、`UiCustomType:1`，再备份只会把「改造后的版本」存进去，回滚就恢复错东西了。
 
 ## 5. 写 `数据目录\config.ini`
 
@@ -226,8 +229,8 @@ Select-String -Path "<PCL数据目录>\config.v1.yml" -Pattern '^\s*UiCustomType
 
 ## 10. 回滚
 
-- 恢复主页：把 `数据目录\备份\Custom_<PCL目录名>_*.xaml` 最新一份复制回 `<PCL数据目录>\Custom.xaml`（CE 的看 `CustomAxaml_*.axaml` 复制回 `Custom.axaml`）。
-- 恢复设置：把 `备份\Setup_<PCL目录名>_*.ini` 复制回 `Setup.ini`（`Config_*.yml` 复制回 `config.v1.yml`）。
+- 恢复主页：把 `数据目录\备份\Custom_<PCL目录名>_*.xaml` **时间最早的一份**（文件名时间戳最小，即首次安装前的原件）复制回 `<PCL数据目录>\Custom.xaml`（CE 的看 `CustomAxaml_*.axaml` 复制回 `Custom.axaml`）。
+- 恢复设置：把 `备份\Setup_<PCL目录名>_*.ini` **时间最早的一份**复制回 `Setup.ini`（`Config_*.yml` 复制回 `config.v1.yml`）。
 - 彻底卸载：恢复上面两项后删掉数据目录（默认 `MCPlaytimeTracker\data`）即可，不写注册表。
 
 ## 11. 常见问题
@@ -243,7 +246,8 @@ Select-String -Path "<PCL数据目录>\config.v1.yml" -Pattern '^\s*UiCustomType
 | 找不到游戏目录 / 统计为 0 | 游戏目录必须是含 `versions` 的 `.minecraft` 那一层；多个目录写多行 `game=` |
 | 主页【更新统计】点了没反应 | 数据目录里缺 `refresh.vbs`（四个运行文件都要复制），或 `config.ini` 里 `java=` 无效 |
 | 用户不想改 PCL 设置（只要面板） | `config.ini` 写 `replaceHome=0`，并跳过第 8 步；只生成 `panel.html` 和数据目录的 `PCL主页.xaml`，不碰 PCL 目录 |
-| 以后的重装 / 重跑 | 重复第 3–8 步即可（幂等）：Refresh 会重新生成主页并覆盖；备份已存在同内容不必重复存 |
+| 以后的重装 / 重跑 | 重复第 3–8 步即可（幂等）：Refresh 会重新生成主页并覆盖；同类备份已存在就跳过，别覆盖最早的原件 |
+| 找到的 Java 低于 17 | 别停在第一个候选：低于 17 的记下来继续按第 2 节顺序找 17+（PCL/CE 配置、游戏 `runtime`、常见目录、注册表），都没有再让用户装 Java |
 
 ## 12. 安全约定
 

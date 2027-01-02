@@ -1356,16 +1356,19 @@ function Show-Ui {
                 if ($already) { continue }
                 $text = Get-PclDirLabel $p.Dir ([bool]$p.Running) $isMaybe
                 $script:PclTextToPath[$text] = $p.Dir
-                [void]$lstPcl.Items.Add($text, $true)
+                # 严格命中的直接勾上；标了「可能误判」的兜底条目默认不勾，让用户自己确认后勾选
+                [void]$lstPcl.Items.Add($text, (-not $isMaybe))
                 $added++
             }
             if ($foundPcl.Count -gt 0) {
                 if ($added -gt 0) {
                     $extra = ''
                     if ($runCount -gt 0) { $extra = '（其中 ' + $runCount + ' 个正在运行）' }
-                    $maybeTip = ''
-                    if ($maybeCount -gt 0) { $maybeTip = '；' + $maybeCount + ' 个标了「可能误判」，请确认' }
-                    $lblPclState.Text = '✓ 自动识别到 ' + $foundPcl.Count + ' 个 PCL 数据目录' + $extra + '，已勾选' + $maybeTip + '。'
+                    if ($maybeCount -gt 0) {
+                        $lblPclState.Text = '✓ 自动识别到 ' + $foundPcl.Count + ' 个 PCL 数据目录' + $extra + '：严格命中的已勾选；' + $maybeCount + ' 个「可能误判」的未勾选，请确认。'
+                    } else {
+                        $lblPclState.Text = '✓ 自动识别到 ' + $foundPcl.Count + ' 个 PCL 数据目录' + $extra + '，已勾选。'
+                    }
                 } else {
                     $lblPclState.Text = '✓ 自动识别完成：找到的 PCL 都已经在列表里了。'
                 }
@@ -1519,15 +1522,11 @@ function Show-Ui {
         # 从 exe 位置反推 PCL 数据目录（同目录、子目录或上一层里的 Setup.ini / config.v1.yml）
         $p = Get-PclDirFromExe $exe
         if (-not $p) {
-            # PCL CE 以系统方式安装时，数据目录可能在 %APPDATA%\PCLCE 等常见位置；仅当恰好有一个可用时兜底
+            # PCL CE 以系统方式安装（或 exe 目录不可写）时，数据目录退到 %USERPROFILE%\PCLCE；仅在它有效时兜底
             $leafExe = Split-Path -Leaf $exe
             if ($leafExe -match '(?i)pcl|plain craft') {
-                $cands = @()
-                foreach ($c in @((Join-Path $env:APPDATA 'PCLCE'), (Join-Path $env:LOCALAPPDATA 'PCLCE'), (Join-Path $env:USERPROFILE 'PCLCE'))) {
-                    if ($c -and (Test-PclDataDir $c)) { $cands += $c }
-                }
-                $uniq = @($cands | Select-Object -Unique)
-                if ($uniq.Count -eq 1) { $p = $uniq[0] }
+                $c = Join-Path $env:USERPROFILE 'PCLCE'
+                if ($c -and (Test-PclDataDir $c)) { $p = $c }
             }
         }
         if (-not $p) {
