@@ -986,7 +986,6 @@ function Show-Ui {
     $f9 = New-Object System.Drawing.Font($fontName, 9)
     $f10 = New-Object System.Drawing.Font($fontName, 10)
     $f11b = New-Object System.Drawing.Font($fontName, 11, [System.Drawing.FontStyle]::Bold)
-    $f14b = New-Object System.Drawing.Font($fontName, 14, [System.Drawing.FontStyle]::Bold)
     $f16b = New-Object System.Drawing.Font($fontName, 16, [System.Drawing.FontStyle]::Bold)
 
     function New-Lbl([string]$text, [int]$x, [int]$y, [int]$w, [int]$h, $font, $color) {
@@ -1099,8 +1098,8 @@ function Show-Ui {
     $p1.Controls.Add($lblPclState)
 
     $lstPcl = New-Object System.Windows.Forms.CheckedListBox
-    $lstPcl.Location = New-Object System.Drawing.Point(32, 104)
-    $lstPcl.Size = New-Object System.Drawing.Size(430, 164)
+    $lstPcl.Location = New-Object System.Drawing.Point(32, 168)
+    $lstPcl.Size = New-Object System.Drawing.Size(696, 126)
     $lstPcl.Font = $f10
     $lstPcl.CheckOnClick = $true
     $lstPcl.IntegralHeight = $false
@@ -1108,21 +1107,21 @@ function Show-Ui {
     $lstPcl.HorizontalScrollbar = $true
     $p1.Controls.Add($lstPcl)
 
-    # 主操作：一个醒目的大按钮；其余按钮缩小放到它下面 / 一侧
-    $btnPclAdd = New-Btn '选择 PCL 程序…' 250 58 'primary'
-    $btnPclAdd.Font = $f14b
-    $btnPclAdd.Location = New-Object System.Drawing.Point(478, 112)
+    # 主操作：顶部一个 16pt 的大按钮；其余小按钮靠右放到一边，列表整体在下面
+    $btnPclAdd = New-Btn '选择 PCL 程序…' 430 56 'primary'
+    $btnPclAdd.Font = $f16b
+    $btnPclAdd.Location = New-Object System.Drawing.Point(32, 102)
     $p1.Controls.Add($btnPclAdd)
     $btnPclAuto = New-Btn '自动识别' 120 32 'ghost'
     $btnPclAuto.Font = $f9
-    $btnPclAuto.Location = New-Object System.Drawing.Point(478, 182)
+    $btnPclAuto.Location = New-Object System.Drawing.Point(478, 114)
     $p1.Controls.Add($btnPclAuto)
     $btnPclDel = New-Btn '移除选中' 120 32 'ghost'
     $btnPclDel.Font = $f9
-    $btnPclDel.Location = New-Object System.Drawing.Point(608, 182)
+    $btnPclDel.Location = New-Object System.Drawing.Point(608, 114)
     $p1.Controls.Add($btnPclDel)
 
-    $p1.Controls.Add((New-Lbl "不知道 PCL 的 exe 在哪？右键桌面上的 PCL 快捷方式 →「打开文件所在的位置」，选里面的 PCL 程序（如 Plain Craft Launcher 2.exe 或 PCL CE 的 exe），数据目录会自动识别。`r`n也可以先打开一次 PCL，再点右边的「自动识别」；手动选好的 PCL 会保留在列表里，不会被自动识别清掉。" 32 276 708 64 $f9 $C.Muted))
+    $p1.Controls.Add((New-Lbl "不知道 PCL 的 exe 在哪？右键桌面上的 PCL 快捷方式 →「打开文件所在的位置」，选里面的 PCL 程序（如 Plain Craft Launcher 2.exe 或 PCL CE 的 exe），数据目录会自动识别。`r`n也可以先打开一次 PCL，再点右边的「自动识别」；手动选好的 PCL 会保留在列表里，不会被自动识别清掉。" 32 300 708 44 $f9 $C.Muted))
 
     # ---------- 第 2 页：选游戏目录 ----------
     $p2.Controls.Add((New-Lbl '选择 Minecraft 游戏目录' 32 10 696 32 $f16b $C.Text))
@@ -1314,7 +1313,7 @@ function Show-Ui {
                 $lblPclState.ForeColor = $C.Err
             }
         } elseif ($lstPcl.Items.Count -eq 0) {
-            $lblPclState.Text = '还没有选择 PCL：请点右边「选择 PCL 程序…」选 PCL 的 exe，或点「自动识别」让程序帮你找。'
+            $lblPclState.Text = '还没有选择 PCL：请点「选择 PCL 程序…」选 PCL 的 exe，或点「自动识别」让程序帮你找。'
             $lblPclState.ForeColor = $C.Sub
         }
 
