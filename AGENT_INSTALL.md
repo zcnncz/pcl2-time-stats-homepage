@@ -51,7 +51,9 @@ Test-Path "<游戏目录>\versions"
 
 - PCL 数据目录通常就是 PCL 的 exe 所在目录；PCL CE 也可能在 `%APPDATA%\PCLCE`、`%LOCALAPPDATA%\PCLCE`、`%USERPROFILE%\PCLCE`。用户给的是 exe / `.lnk` 快捷方式时，用 `WScript.Shell.CreateShortcut(...).TargetPath` 解析目标，再从 exe 所在目录找。
 - 游戏目录可能有多个（含网易版：`<盘>:\netease_minecraft_neoforge`、`<盘>:\MCLDownload\Game\.minecraft`），问清或检查，全都写进 `config.ini`。
-- Java 也可以从 `PATH` 或注册表找；`javaw.exe` 可用（执行 Refresh 时用同目录的 `java.exe` 方便抓输出）。
+- 找 Java 的正确方式（**不要扫盘**）：先 `where java` / `where javaw`；再查注册表 `HKLM:\SOFTWARE\JavaSoft\*`、`HKLM:\SOFTWARE\Eclipse Adoptium\*`、`HKLM:\SOFTWARE\Microsoft\JDK*` 等；再看常见安装根目录的固定子目录（如 `C:\Program Files\Java\*`、`C:\Program Files\Microsoft\jdk-*`、`C:\Program Files\Eclipse Adoptium\*`、`C:\Program Files\Zulu\*`）；都没有就问用户 Java 装在哪。
+- **禁止全盘/按盘符递归搜索 `java.exe` / `javaw.exe`**（如 `Get-ChildItem C:\ -Recurse -Filter java.exe` 或遍历所有盘符）——又慢又可能触发无权限目录，属于无效做法；只在上面这些明确位置或用户指定的目录里找。
+- `javaw.exe` 可用（执行 Refresh 时用同目录的 `java.exe` 方便抓输出）。版本必须是 17 或更高（用 `-version` 确认）。
 
 ## 3. 准备数据目录
 
@@ -182,4 +184,5 @@ Select-String -Path "<PCL目录>\config.v1.yml" -Pattern '^\s*UiCustomType\s*:\s
 - 编辑 `Setup.ini` / `config.v1.yml` 前一定先备份，只改 `UiCustomType` 一行。
 - 不要重新编译或替换 `refresh.jar`；不要用 `Install.ps1` / `安装.vbs` 代劳（本流程不需要安装器）。
 - 不要安装/下载任何东西（除非用户明确要求装 Java 17+）；全过程离线。
+- **不要扫盘**：找 Java / 游戏目录 / PCL 时不准做整盘递归枚举（`Get-ChildItem <盘>:\ -Recurse` 之类），只查明确路径、注册表、`where` 或问用户。
 - 不确定路径就问用户或让用户选，不要猜一个写进去。
