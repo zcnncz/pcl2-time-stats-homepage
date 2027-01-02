@@ -101,18 +101,25 @@ refresh.jar   refresh.vbs   PCL主页.tpl.xaml   panel.tpl.html
 
 ## 4. 备份原文件（动 PCL 目录之前必须做）
 
-在 `数据目录\备份\` 下保存（时间取 `yyyyMMdd_HHmmss`）：
+在 `数据目录\备份\` 下保存（时间取 `yyyyMMdd_HHmmss`；`<标签>` 见下）：
 
 | 原文件（在 PCL 目录里） | 备份成（`数据目录\备份\` 里） |
 | --- | --- |
-| `Custom.xaml`（存在才备） | `Custom_<PCL目录名>_<时间>.xaml` |
-| `Custom.axaml`（存在才备） | `CustomAxaml_<PCL目录名>_<时间>.axaml` |
-| `Setup.ini`（存在才备） | `Setup_<PCL目录名>_<时间>.ini` |
-| `config.v1.yml`（存在才备） | `Config_<PCL目录名>_<时间>.yml` |
+| `Custom.xaml`（存在才备） | `Custom_<PCL目录名>_<标签>_<时间>.xaml` |
+| `Custom.axaml`（存在才备） | `CustomAxaml_<PCL目录名>_<标签>_<时间>.axaml` |
+| `Setup.ini`（存在才备） | `Setup_<PCL目录名>_<标签>_<时间>.ini` |
+| `config.v1.yml`（存在才备） | `Config_<PCL目录名>_<标签>_<时间>.yml` |
 
-有多个 PCL 目录就各备各的（文件名里的 `<PCL目录名>` 取目录叶子名）。备份失败要停下来报错，不要继续覆盖。
+- `<PCL目录名>`：PCL 数据目录的叶子名（如 `PCL`）。
+- `<标签>`：PCL 数据目录**完整路径**（统一 `/` 为 `\`、去掉末尾 `\`、转小写）的 UTF-8 字节做 SHA1，取前 6 位十六进制。用途是区分同名目录——`D:\mc\PCL` 和 `E:\mc\PCL` 叶子名都是 `PCL`，没有标签时第二个目录会误以为已经有备份而跳过，回滚也会恢复成另一个目录的文件。PowerShell 里算：
+  ```powershell
+  $sha = [System.Security.Cryptography.SHA1]::Create()
+  $p = ((Resolve-Path -LiteralPath $pcl).Path).TrimEnd('\').ToLowerInvariant()
+  $tag = ((($sha.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($p)) | ForEach-Object { $_.ToString('x2') }) -join '').Substring(0,6))
+  ```
+- 有多个 PCL 目录就各备各的。备份失败要停下来报错，不要继续覆盖。
 
-**重装 / 重跑时不要重复备份同一类文件**：`数据目录\备份\` 里只要已经有该 PCL 的同前缀备份（例如已有 `Custom_<目录名>_*.xaml`），就跳过，保住**第一次**装之前保存的原文件——装过一次之后 PCL 里的 `Custom.xaml` / `Setup.ini` 已经是生成的主页、`UiCustomType:1`，再备份只会把「改造后的版本」存进去，回滚就恢复错东西了。
+**重装 / 重跑时不要重复备份同一类文件**：`数据目录\备份\` 里只要已经有该 PCL 的同前缀备份（例如已有 `Custom_<目录名>_<标签>_*.xaml`），就跳过，保住**第一次**装之前保存的原文件——装过一次之后 PCL 里的 `Custom.xaml` / `Setup.ini` 已经是生成的主页、`UiCustomType:1`，再备份只会把「改造后的版本」存进去，回滚就恢复错东西了。
 
 ## 5. 写 `数据目录\config.ini`
 
@@ -229,8 +236,8 @@ Select-String -Path "<PCL数据目录>\config.v1.yml" -Pattern '^\s*UiCustomType
 
 ## 10. 回滚
 
-- 恢复主页：把 `数据目录\备份\Custom_<PCL目录名>_*.xaml` **时间最早的一份**（文件名时间戳最小，即首次安装前的原件）复制回 `<PCL数据目录>\Custom.xaml`（CE 的看 `CustomAxaml_*.axaml` 复制回 `Custom.axaml`）。
-- 恢复设置：把 `备份\Setup_<PCL目录名>_*.ini` **时间最早的一份**复制回 `Setup.ini`（`Config_*.yml` 复制回 `config.v1.yml`）。
+- 恢复主页：把 `数据目录\备份\Custom_<PCL目录名>_<标签>_*.xaml`（`<标签>` 按第 4 节由该 PCL 数据目录完整路径算出；没有标签段的老备份 `Custom_<目录名>_*.xaml` 也可作兜底）**时间最早的一份**（文件名时间戳最小，即首次安装前的原件）复制回 `<PCL数据目录>\Custom.xaml`（CE 的看 `CustomAxaml_*.axaml` 复制回 `Custom.axaml`）。
+- 恢复设置：把 `备份\Setup_<PCL目录名>_<标签>_*.ini` **时间最早的一份**复制回 `Setup.ini`（`Config_*.yml` 复制回 `config.v1.yml`）。
 - 彻底卸载：恢复上面两项后删掉数据目录（默认 `MCPlaytimeTracker\data`）即可，不写注册表。
 
 ## 11. 常见问题

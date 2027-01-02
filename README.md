@@ -50,14 +50,14 @@ PCL 主页上的统计卡片：
 
 1. 下载 zip 解压到任意位置（别在压缩包里直接双击，会缺文件）
 2. 双击 **`安装.vbs`**（就在解压出来的第一层），打开向导后跟着点「下一步」就行：
-   - **① 选择 PCL（必须）**：列表一开始是空的，**不再自动识别**；点「选择 PCL 程序…」直接选 PCL 的 exe（如 `Plain Craft Launcher 2.exe` 或 PCL CE 的 exe）或它的快捷方式（`.lnk`，自动解析目标），程序会从 exe 位置自动找到数据目录（原版 PCL2 认 `Setup.ini`，PCL CE 认 `config.v1.yml`）；或者点「自动识别（不完善）」让程序帮忙找（找到的会追加进列表并勾上，不会清掉手动选的）；每行会标出它是 PCL2、PCL CE 还是两者都有（`PCL2 + PCL CE`），正在运行的会标「· 运行中」，不是按「exe + PCL 文件夹」认出来的老规则命中会标「· 可能误判」；点安装时如果检测到目标 PCL 还开着，会弹窗问是否先关掉它（PCL 开着时会缓存旧设置、可能把安装的修改写回去），关掉后才继续安装；**没有勾选不会让你继续**，没勾上的 PCL（含标「可能误判」的）也不参与后面找游戏目录、算默认安装位置的推断
+   - **① 选择 PCL（必须）**：列表一开始是空的，**不再自动识别**；点「选择 PCL 程序…」直接选 PCL 的 exe（如 `Plain Craft Launcher 2.exe` 或 PCL CE 的 exe）或它的快捷方式（`.lnk`，自动解析目标），程序会从 exe 位置自动找到数据目录（原版 PCL2 认 `Setup.ini`，PCL CE 认 `config.v1.yml`）；或者点「自动识别（不完善）」让程序帮忙找（找到的会追加进列表（严格命中的勾上，标「可能误判」的不勾），不会清掉手动选的）；每行会标出它是 PCL2、PCL CE 还是两者都有（`PCL2 + PCL CE`），正在运行的会标「· 运行中」，不是按「exe + PCL 文件夹」认出来的老规则命中会标「· 可能误判」；点安装时如果检测到目标 PCL 还开着，会弹窗问是否先关掉它（PCL 开着时会缓存旧设置、可能把安装的修改写回去），关掉后才继续安装；**没有勾选不会让你继续**，没勾上的 PCL（含标「可能误判」的）也不参与后面找游戏目录、算默认安装位置的推断
    - **② 选游戏目录**：自动列出 `.minecraft` 和网易版目录（`<盘>:\netease_minecraft_neoforge`、`<盘>:\MCLDownload\Game\.minecraft`）并勾上；列表里会标出「网易版」「未隔离」「部分隔离」，手动添加的目录也一样；多个目录都会合并统计，不想统计的取消勾选，也可以「添加 .minecraft…」手动加、「移除选中」删掉
    - **③ 安装选项**：Java 运行时（17+，没找到可以点「下载 Java 21」）、三个勾选项（默认全勾）、安装位置。安装位置默认是**第一个 PCL 目录上一层**的 `MCPlaytimeTracker\data`（PCL 在 `D:\yx\mc\PCL` 就落在 `D:\yx\mc\MCPlaytimeTracker\data`）；运行文件（jar / vbs / 模板）、配置、统计产物、原主页备份和安装日志都装到这里，装完这一个目录就是完整的一套，可以单独拷走；解压出来的临时目录装完就能删。想放别处改一下就行，原来的 `sessions.json` 会自动复制过去
    - **④ 开始安装**：自动统计一次并写入 PCL 主页，完成后点「完成」即可
 3. 三个勾选项（默认全勾）：
    - **把统计卡片写进 PCL 主页**：写 `Custom.xaml`；PCL CE 目录里已经有 `Custom.axaml` 时两个都写（CE 有 axaml 就只读它），原文件先备份
    - **装完立刻统计一次**：不必再手动点【更新统计】
-   - **把 PCL 主页来源自动切到「读取本地文件」**：改每个 PCL 的 `Setup.ini`（`UiCustomType:1`）或 PCL CE 的 `config.v1.yml`（`UiCustomType: 1`），原文件备份到安装目录：`备份\Setup_<PCL目录名>_<时间>.ini` / `备份\Config_<PCL目录名>_<时间>.yml`；改完会回读确认 `UiCustomType` 真的是 1，读不回来或任何一步失败都会如实报「安装失败」
+   - **把 PCL 主页来源自动切到「读取本地文件」**：改每个 PCL 的 `Setup.ini`（`UiCustomType:1`）或 PCL CE 的 `config.v1.yml`（`UiCustomType: 1`），原文件备份到安装目录：`备份\Setup_<PCL目录名>_<标签>_<时间>.ini` / `备份\Config_<PCL目录名>_<标签>_<时间>.yml`（`<标签>` 是数据目录完整路径的 6 位短哈希，用来区分同名目录）；改完会回读确认 `UiCustomType` 真的是 1，读不回来或任何一步失败都会如实报「安装失败」
 
 安装器做六件事：把运行文件装进安装目录、写 `config.ini`、备份原来的 `Custom.xaml`（及已有的 `Custom.axaml`）、跑一次统计、校验生成结果并接进 PCL、按勾选切换 PCL 主页来源；任何一步失败都返回「安装失败」并显示原因，不会把没做成当成功。
 环境只在安装时检测一次，之后 `refresh.vbs` 直接读配置，不再重复扫描。
@@ -146,7 +146,7 @@ pcl=E:\PCL2
 ## 回退 / 卸载
 
 - **恢复原来的主页**：安装时会把原 `Custom.xaml`（及已有的 `Custom.axaml`）备份到安装目录下的 `备份\Custom_*.xaml` / `备份\CustomAxaml_*.axaml`，覆盖回 PCL 目录即可；同一个 PCL 的同类备份已有就不再重复存（删掉旧备份后重装才会重新备一份）
-- **恢复原来的 PCL 设置**：如果勾了自动切换，原 `Setup.ini` 备份在 `备份\Setup_<PCL目录名>_<时间>.ini`、PCL CE 的原 `config.v1.yml` 备份在 `备份\Config_<PCL目录名>_<时间>.yml`，覆盖回去即可；也可以直接改 `Setup.ini` 的 `UiCustomType` 或 `config.v1.yml` 的 `UiCustomType`
+- **恢复原来的 PCL 设置**：如果勾了自动切换，原 `Setup.ini` 备份在 `备份\Setup_<PCL目录名>_<标签>_<时间>.ini`、PCL CE 的原 `config.v1.yml` 备份在 `备份\Config_<PCL目录名>_<标签>_<时间>.yml`，覆盖回去即可；也可以直接改 `Setup.ini` 的 `UiCustomType` 或 `config.v1.yml` 的 `UiCustomType`
 - **彻底卸载**：删掉 `MCPlaytimeTracker` 整个文件夹（不改注册表、不装服务、不留其他东西）
 
 ## 已知限制

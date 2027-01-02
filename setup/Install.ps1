@@ -186,6 +186,18 @@ function Get-PclKind([string]$dir) {
     return ''
 }
 
+# 备份文件名里用来区分同名目录的短标签：完整路径（忽略大小写和末尾分隔符）的 SHA1 前 6 位
+# 例：D:\mc\PCL 和 E:\mc\PCL 叶子名都叫 PCL，靠这个标签区分，避免第二个目录误用第一个的备份
+function Get-BackupTag([string]$dir) {
+    $p = ([string]$dir).Trim().TrimEnd('\', '/').Replace('/', '\').ToLowerInvariant()
+    try {
+        $sha = [System.Security.Cryptography.SHA1]::Create()
+        $hash = $sha.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($p))
+        $sha.Dispose()
+        return ((($hash | ForEach-Object { $_.ToString('x2') }) -join '').Substring(0, 6))
+    } catch { return 'nohash' }
+}
+
 # 严格识别「PCL 安装目录」：目录里既有 PCL / PCL CE 的 exe，又有 PCL\ 数据文件夹（含 Setup.ini 或 config.v1.yml）
 # 命中返回 @{ Dir = 数据目录; Exe = exe 路径 }，否则返回 $null
 function Get-PclStrictFromRoot([string]$root) {
@@ -745,13 +757,15 @@ function Set-PclLocalHomepage([string]$pcl, [string]$backupDir) {
                 $leaf = Split-Path -Leaf $pcl
                 if (-not $leaf) { $leaf = 'PCL' }
                 if ($isYml) { $bPrefix = 'Config'; $bExt = '.yml' } else { $bPrefix = 'Setup'; $bExt = '.ini' }
-                # 以前备份过就不再存（保住第一次装之前的原件，反复重装不累积）
-                $old = Get-ChildItem -LiteralPath $backupDir -Filter ($bPrefix + '_' + $leaf + '_*' + $bExt) -ErrorAction SilentlyContinue |
+                # 文件名里带路径短标签，区分同名目录（D:\mc\PCL 和 E:\mc\PCL 各有各的备份）
+                $stem = $bPrefix + '_' + $leaf + '_' + (Get-BackupTag $pcl)
+                # 这个目录以前备份过就不再存（保住第一次装之前的原件，反复重装不累积）
+                $old = Get-ChildItem -LiteralPath $backupDir -Filter ($stem + '_*' + $bExt) -ErrorAction SilentlyContinue |
                     Sort-Object Name | Select-Object -First 1
                 if ($old) {
                     Log ('已有 ' + $leafName + ' 备份，跳过 → 备份\' + $old.Name)
                 } else {
-                    $bak = Join-Path $backupDir ($bPrefix + '_' + $leaf + '_' + (Get-Date -Format 'yyyyMMdd_HHmmss') + $bExt)
+                    $bak = Join-Path $backupDir ($stem + '_' + (Get-Date -Format 'yyyyMMdd_HHmmss') + $bExt)
                     Copy-Item -LiteralPath $ini -Destination $bak -Force
                     Log ('已备份 ' + $leafName + ' → ' + $bak)
                 }
@@ -887,15 +901,17 @@ function Invoke-Install([string]$java, [string[]]$games, [string[]]$pcls, [strin
                     try { [void](New-Item -ItemType Directory -Path $backupDir -Force -ErrorAction Stop) }
                     catch { return ('安装失败：备份目录建不出来：' + $_.Exception.Message) }
                 }
+                # 文件名里带路径短标签，区分同名目录（D:\mc\PCL 和 E:\mc\PCL 各有各的备份）
+                $stem = $prefix + '_' + $leaf + '_' + (Get-BackupTag $pcl)
                 # 该 PCL 的这一类文件只要以前备份过就不再存（与 AGENT_INSTALL.md 一致）：
                 # 保住第一次装之前的原件；反复重装不会累积「改造后的版本」垃圾
-                $old = Get-ChildItem -LiteralPath $backupDir -Filter ($prefix + '_' + $leaf + '_*' + $ext) -ErrorAction SilentlyContinue |
+                $old = Get-ChildItem -LiteralPath $backupDir -Filter ($stem + '_*' + $ext) -ErrorAction SilentlyContinue |
                     Sort-Object Name | Select-Object -First 1
                 if ($old) {
                     Log ('已有原主页备份，跳过 → 备份\' + $old.Name)
                     continue
                 }
-                $bak = Join-Path $backupDir ($prefix + '_' + $leaf + '_' + (Get-Date -Format 'yyyyMMdd_HHmmss') + $ext)
+                $bak = Join-Path $backupDir ($stem + '_' + (Get-Date -Format 'yyyyMMdd_HHmmss') + $ext)
                 try {
                     Copy-Item -LiteralPath $custom -Destination $bak -Force -ErrorAction Stop
                 } catch {
@@ -1314,6 +1330,7 @@ function Show-Ui {
     $script:WizInstalling = $false
     $script:WizInstallDir = ''
     $script:GameTextToPath = @{}
+    $script:LastPclSig = ''
 
     $goStep = {
         param([int]$n)
@@ -1338,6 +1355,9 @@ function Show-Ui {
     $detectCore = {
         param([switch]$WithPcl)
         if (-not $script:PclTextToPath) { $script:PclTextToPath = @{} }
+        # 记下用户已经选好的 Java（下拉选的 / 手动「浏览…」选的 / 刚下载的），重算时尽量保留
+        $prevJava = ''
+        if ($cbJava) { $prevJava = ([string]$cbJava.Text).Trim() }
 
         # 默认不自动识别 PCL：只有点「自动识别（不完善）」按钮（-WithPcl）才去找，找到的追加进列表并勾上
         if ($WithPcl) {
@@ -1425,6 +1445,32 @@ function Show-Ui {
             $lblJava.ForeColor = $C.Err
         }
 
+        # 保留用户已经选好的 Java，不让重算把它换回候选列表第一项（没改过、等于新默认值就什么都不做）
+        $autoJava = ''
+        if ($javaList.Count -gt 0) { $autoJava = [string]$javaList[0].Path }
+        if ($prevJava -and ($prevJava -ne $autoJava) -and (Test-Path -LiteralPath $prevJava)) {
+            $hit = @($javaList | Where-Object { $_.Path -eq $prevJava }) | Select-Object -First 1
+            if ($hit) {
+                $cbJava.Text = $hit.Path
+                if ($hit.Major -ge 17) {
+                    $lblJava.Text = '✓ 使用已选的 Java ' + $hit.Major + '；也可以下拉换别的版本。'
+                    $lblJava.ForeColor = $C.Ok
+                } else {
+                    $lblJava.Text = '选中的 Java 是 ' + $hit.Major + '，太旧了（需要 17+）。点「下载 Java 21」装一个，或点「浏览…」手动选。'
+                    $lblJava.ForeColor = $C.Err
+                }
+            } else {
+                $cbJava.Text = $prevJava
+                $lblJava.Text = '✓ 保留已选的 Java：' + $prevJava + '（点下拉可换回自动找到的版本）。'
+                $lblJava.ForeColor = $C.Ok
+            }
+        }
+
+        # 记下这次推断用的「已勾选 PCL」签名；点下一步时只有签名变了才重新推断，避免清掉用户在第 2/3 步改过的选择
+        $sigParts = @()
+        foreach ($sp in $selPclPaths) { $sigParts += ([string]$sp).TrimEnd('\', '/').ToLowerInvariant() }
+        $script:LastPclSig = (($sigParts | Sort-Object) -join '|')
+
         $newDefault = Get-DefaultDataDir $selPclPaths
         $cur = $tbData.Text.Trim()
         if (-not $cur -or $cur -eq $script:LastDefaultData) { $tbData.Text = $newDefault }
@@ -1445,8 +1491,17 @@ function Show-Ui {
                 $lblPclState.ForeColor = $C.Err
                 return
             }
-            # 进第二步前按「已勾选」的 PCL 重算一次游戏目录和默认安装位置（用户可能刚勾上「可能误判」的条目）
-            & $detectCore
+            # 通过校验后把之前可能残留的红色错误提示换回正常状态
+            $lblPclState.Text = '✓ 已勾选 ' + $lstPcl.CheckedItems.Count + ' 个 PCL。'
+            $lblPclState.ForeColor = $C.Ok
+            # 只有「已勾选 PCL」的集合跟上次推断时不一样（用户刚勾上/取消勾了某个条目）才重新推断；
+            # 否则保留第 2 步改过的游戏目录勾选、第 3 步手动选的 Java 和安装位置
+            $sigParts = @()
+            foreach ($t in $lstPcl.CheckedItems) {
+                if ($script:PclTextToPath.ContainsKey([string]$t)) { $sigParts += ([string]$script:PclTextToPath[[string]$t]).TrimEnd('\', '/').ToLowerInvariant() }
+            }
+            $sig = (($sigParts | Sort-Object) -join '|')
+            if ($sig -ne [string]$script:LastPclSig) { & $detectCore }
             & $goStep 1
         } elseif ($n -eq 1) {
             if ($lstGame.CheckedItems.Count -eq 0) {
