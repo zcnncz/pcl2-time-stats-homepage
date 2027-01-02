@@ -49,16 +49,16 @@ PCL 主页上的统计卡片：
 
 1. 下载 zip 解压到任意位置（别在压缩包里直接双击，会缺文件）
 2. 双击 **`安装.vbs`**（就在解压出来的第一层），打开向导后跟着点「下一步」就行：
-   - **① 找到 PCL（必须）**：自动列出找到的 PCL 数据目录并勾上（原版 PCL2 认 `Setup.ini`，PCL CE 认 `config.v1.yml`），每行会标出它是 PCL2、PCL CE 还是两者都有（`PCL2 + PCL CE`）；正在运行的 PCL 会按进程路径优先识别并标「· 运行中」（装完请关闭并重开 PCL 才生效）；**找不到不会让你继续**，点「浏览 PCL 文件夹…」手动选（里面有 `Setup.ini` 或 `config.v1.yml` 的那个文件夹），或者先打开一次 PCL 再点「重新检测」
+   - **① 找到 PCL（必须）**：自动列出找到的 PCL 数据目录并勾上（原版 PCL2 认 `Setup.ini`，PCL CE 认 `config.v1.yml`），每行会标出它是 PCL2、PCL CE 还是两者都有（`PCL2 + PCL CE`）；正在运行的 PCL 会按进程路径优先识别并标「· 运行中」；点安装时如果检测到目标 PCL 还开着，会弹窗问是否先关掉它（PCL 开着时会缓存旧设置、可能把安装的修改写回去），关掉后才继续安装；**找不到不会让你继续**，点「浏览 PCL 文件夹…」手动选（里面有 `Setup.ini` 或 `config.v1.yml` 的那个文件夹），或者先打开一次 PCL 再点「重新检测」
    - **② 选游戏目录**：自动列出 `.minecraft` 和网易版目录（`<盘>:\netease_minecraft_neoforge`、`<盘>:\MCLDownload\Game\.minecraft`）并勾上；列表里会标出「网易版」「未隔离」「部分隔离」，手动添加的目录也一样；多个目录都会合并统计，不想统计的取消勾选，也可以「添加 .minecraft…」手动加、「移除选中」删掉
    - **③ 安装选项**：Java 运行时（17+，没找到可以点「下载 Java 21」）、三个勾选项（默认全勾）、安装位置。安装位置默认是**第一个 PCL 目录上一层**的 `MCPlaytimeTracker\data`（PCL 在 `D:\yx\mc\PCL` 就落在 `D:\yx\mc\MCPlaytimeTracker\data`）；运行文件（jar / vbs / 模板）、配置、统计产物、原主页备份和安装日志都装到这里，装完这一个目录就是完整的一套，可以单独拷走；解压出来的临时目录装完就能删。想放别处改一下就行，原来的 `sessions.json` 会自动复制过去
    - **④ 开始安装**：自动统计一次并写入 PCL 主页，完成后点「完成」即可
 3. 三个勾选项（默认全勾）：
-   - **把统计卡片写进 PCL 主页**：写 `Custom.xaml`，原文件先备份
+   - **把统计卡片写进 PCL 主页**：写 `Custom.xaml`；PCL CE 目录里已经有 `Custom.axaml` 时两个都写（CE 有 axaml 就只读它），原文件先备份
    - **装完立刻统计一次**：不必再手动点【更新统计】
-   - **把 PCL 主页来源自动切到「读取本地文件」**：改每个 PCL 的 `Setup.ini`（`UiCustomType:1`）或 PCL CE 的 `config.v1.yml`（`UiCustomType: 1`），原文件备份到安装目录：`备份\Setup_<PCL目录名>_<时间>.ini` / `备份\Config_<PCL目录名>_<时间>.yml`；如果 PCL 正开着，装完要重开才生效
+   - **把 PCL 主页来源自动切到「读取本地文件」**：改每个 PCL 的 `Setup.ini`（`UiCustomType:1`）或 PCL CE 的 `config.v1.yml`（`UiCustomType: 1`），原文件备份到安装目录：`备份\Setup_<PCL目录名>_<时间>.ini` / `备份\Config_<PCL目录名>_<时间>.yml`；改完会回读确认 `UiCustomType` 真的是 1，读不回来或任何一步失败都会如实报「安装失败」
 
-安装器做六件事：把运行文件装进安装目录、写 `config.ini`、备份原来的 `Custom.xaml`、跑一次统计、把主页接进 PCL、按勾选切换 PCL 主页来源。
+安装器做六件事：把运行文件装进安装目录、写 `config.ini`、备份原来的 `Custom.xaml`（及已有的 `Custom.axaml`）、跑一次统计、校验生成结果并接进 PCL、按勾选切换 PCL 主页来源；任何一步失败都返回「安装失败」并显示原因，不会把没做成当成功。
 环境只在安装时检测一次，之后 `refresh.vbs` 直接读配置，不再重复扫描。
 
 ## 日常使用
@@ -85,7 +85,7 @@ pcl=E:\PCL2
 
 - **合并统计**：所有游戏目录的会话和存档算一份总时长，卡片底部会注明「N 个目录」
 - **同名实例自动区分**：两个目录里都有 `1.20.1-forge` 时，列表里显示成 `mc · 1.20.1-forge` / `测试服 · 1.20.1-forge`（目录短名取 `.minecraft` 上一层文件夹的名字；重名会加序号）
-- **每个 PCL 都写一份**：勾了几个 PCL，就把同一份统计卡片写进每个 PCL 的 `Custom.xaml`，原文件都会先备份
+- **每个 PCL 都写一份**：勾了几个 PCL，就把同一份统计卡片写进每个 PCL 的 `Custom.xaml`（PCL CE 已有 `Custom.axaml` 的话同步写它），原文件都会先备份
 - **会话索引按目录记账**：`sessions.json` 里每条会话都记了属于哪个目录，同一份日志不会被算两遍（旧版索引会自动归到第一个目录）
 - **删目录不丢历史**：某个目录被删掉后，只要之前统计过，历史会话仍在，只是不再有新数据
 
@@ -113,7 +113,7 @@ pcl=E:\PCL2
 | `PCL主页.xaml` | 生成物，每次更新都会重写（已在 `.gitignore` 里） |
 | `panel.html` | 生成物，完整面板 |
 | `sessions.json` | 会话索引，约 25KB，记录每次游戏的起止；删了会重新扫日志（每次更新前会自动留一份上一版 `sessions.json.bak`） |
-| `备份\` | 原 `Custom.xaml` 的备份（内容相同的不会重复存） |
+| `备份\` | 原 `Custom.xaml` / `Custom.axaml` 的备份（内容相同的不会重复存） |
 | `install.log` | 安装日志 |
 
 `Refresh.java` 源码只在仓库里，发布包不带。
@@ -144,7 +144,7 @@ pcl=E:\PCL2
 
 ## 回退 / 卸载
 
-- **恢复原来的主页**：安装时会把原 `Custom.xaml` 备份到安装目录下的 `备份\Custom_*.xaml`，覆盖回 PCL 的 `Custom.xaml` 即可；内容相同的备份不会重复存
+- **恢复原来的主页**：安装时会把原 `Custom.xaml`（及已有的 `Custom.axaml`）备份到安装目录下的 `备份\Custom_*.xaml` / `备份\CustomAxaml_*.axaml`，覆盖回 PCL 目录即可；内容相同的备份不会重复存
 - **恢复原来的 PCL 设置**：如果勾了自动切换，原 `Setup.ini` 备份在 `备份\Setup_<PCL目录名>_<时间>.ini`、PCL CE 的原 `config.v1.yml` 备份在 `备份\Config_<PCL目录名>_<时间>.yml`，覆盖回去即可；也可以直接改 `Setup.ini` 的 `UiCustomType` 或 `config.v1.yml` 的 `UiCustomType`
 - **彻底卸载**：删掉 `MCPlaytimeTracker` 整个文件夹（不改注册表、不装服务、不留其他东西）
 

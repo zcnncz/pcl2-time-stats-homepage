@@ -158,14 +158,22 @@ public class Refresh {
             if (PCL_DIRS.isEmpty()) {
                 String home = System.getenv("USERPROFILE");
                 if (home == null) home = System.getProperty("user.home");
-                for (String rel : new String[]{"Desktop\\PCL", "Desktop\\PCL2", "AppData\\Roaming\\PCL"}) {
+                for (String rel : new String[]{"Desktop\\PCL", "Desktop\\PCL2", "AppData\\Roaming\\PCL", "AppData\\Roaming\\PCLCE", "AppData\\Local\\PCLCE", "PCLCE"}) {
                     Path dir = Paths.get(home, rel);
                     if (Files.isDirectory(dir) && hasPclConfig(dir)) addPclDir(dir, "常见位置");
                 }
             }
         }
 
-        for (Path d : PCL_DIRS) res.add(d.resolve("Custom.xaml"));
+        for (Path d : PCL_DIRS) res.addAll(pclHomeTargets(d));
+        return res;
+    }
+
+    /** 一个 PCL 数据目录要写的主页文件：Custom.xaml，以及已经存在的 Custom.axaml（PCL CE 有 axaml 就优先读它）。 */
+    static List<Path> pclHomeTargets(Path dir) {
+        List<Path> res = new ArrayList<>();
+        res.add(dir.resolve("Custom.xaml"));
+        if (Files.exists(dir.resolve("Custom.axaml"))) res.add(dir.resolve("Custom.axaml"));
         return res;
     }
 
@@ -1078,11 +1086,15 @@ public class Refresh {
             st.recent.add(r);
         }
 
-        writeHomepage(st);
+        boolean homeOk = writeHomepage(st);
         writePanel(st);
-        log("主页：" + HOME + (PCL_CUSTOMS.isEmpty() ? "（未接入 PCL）" : "（已同步到 " + PCL_CUSTOMS.size() + " 个 PCL）"));
+        log("主页：" + HOME + (PCL_CUSTOMS.isEmpty() ? "（未接入 PCL）" : "（已同步到 " + PCL_DIRS.size() + " 个 PCL）"));
         log("面板：" + PANEL);
         log(String.format(Locale.ROOT, "用时 %.1f 秒", (System.currentTimeMillis() - t0) / 1000.0));
+        if (!homeOk) {
+            log("✗ 主页没有完整写入（见上方错误），本次按失败退出");
+            System.exit(1);
+        }
     }
 
     static byte[] readAll(InputStream in) throws IOException {
@@ -1252,7 +1264,7 @@ public class Refresh {
         return String.join("\n", L);
     }
 
-    static void writeHomepage(Stat st) {
+    static boolean writeHomepage(Stat st) {
         String t = readText(HOME);
         if (t == null) t = "";
         int a = t.indexOf(X0), b = t.indexOf(X1);
@@ -1270,32 +1282,38 @@ public class Refresh {
         if (head == null) {
             if (a < 0 || b < 0 || b < a) {
                 log("✗ 主页模板里找不到统计卡片标记，跳过写入");
-                return;
+                return false;
             }
             head = t.substring(0, a);
             tail = t.substring(b + X1.length());
         }
+        boolean ok = true;
         // 每个 PCL 的「可点击启动目录」来自它自己的 LaunchFolderSelect；
         // 本目录这份主页快照用第一个 PCL 的（没找到 PCL 就都不标可点击）
         String homeClick = "";
         boolean homeClickSet = false;
-        for (int i = 0; i < PCL_DIRS.size(); i++) {
-            String cr = pclLaunchRootKey(PCL_DIRS.get(i));
+        for (Path d : PCL_DIRS) {
+            String cr = pclLaunchRootKey(d);
             if (!homeClickSet) { homeClick = cr; homeClickSet = true; }
-            if (i >= PCL_CUSTOMS.size()) continue;
-            try {
-                writeText(PCL_CUSTOMS.get(i), renderHomepage(st, head, tail, cr));
-            } catch (Exception e) {
-                log("⚠ 主页同步到 " + PCL_CUSTOMS.get(i) + " 失败：" + e.getMessage());
+            if (PCL_CUSTOMS.isEmpty()) continue;   // replaceHome=0：不写 PCL 的主页
+            String content = renderHomepage(st, head, tail, cr);
+            for (Path target : pclHomeTargets(d)) {
+                try {
+                    writeText(target, content);
+                } catch (Exception e) {
+                    ok = false;
+                    log("✗ 主页同步到 " + target + " 失败：" + e.getMessage());
+                }
             }
         }
         try {
             writeText(HOME, renderHomepage(st, head, tail, homeClick));
         } catch (Exception e) {
-            log("⚠ 主页写入失败：" + e.getMessage());
-            return;
+            log("✗ 主页写入失败：" + e.getMessage());
+            return false;
         }
         if (PCL_CUSTOMS.isEmpty()) log("· 没有 PCL，主页只写在本目录，未同步");
+        return ok;
     }
 
     /** 按「这个 PCL 当前游戏目录」拼一份完整主页 XAML。clickRootKey 为空时最近启动的条目都不带点击事件。 */

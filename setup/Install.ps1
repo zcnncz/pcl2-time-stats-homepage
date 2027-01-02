@@ -231,6 +231,85 @@ function Get-PclDirFromExe([string]$exe) {
     return ''
 }
 
+# ---------------- 运行中的 PCL ----------------
+# 返回当前正在运行的 PCL 进程（name / id / exe / 数据目录）。按进程名匹配，和 Find-PclDirs 的口径一致。
+function Get-RunningPcl {
+    $list = New-Object System.Collections.ArrayList
+    $seen = @{}
+    try {
+        foreach ($pr in @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue)) {
+            if (-not $pr.Name -or $pr.Name -notmatch '(?i)(plain craft launcher|^pcl)') { continue }
+            $id = [int]$pr.ProcessId
+            if ($seen.ContainsKey($id)) { continue }
+            $seen[$id] = 1
+            $exe = ''
+            try { if ($pr.ExecutablePath) { $exe = [string]$pr.ExecutablePath } } catch { }
+            $dir = ''
+            if ($exe) { $dir = Get-PclDirFromExe $exe }
+            [void]$list.Add((New-Object PSObject -Property @{ Id = $id; Name = [string]$pr.Name; Exe = $exe; Dir = $dir }))
+        }
+    } catch { }
+    if ($list.Count -eq 0) {
+        try {
+            foreach ($gp in @(Get-Process -ErrorAction SilentlyContinue)) {
+                if ($gp.ProcessName -notmatch '(?i)(plain craft launcher|^pcl)') { continue }
+                $id = [int]$gp.Id
+                if ($seen.ContainsKey($id)) { continue }
+                $seen[$id] = 1
+                $exe = ''
+                try { $exe = [string]$gp.MainModule.FileName } catch { }
+                $dir = ''
+                if ($exe) { $dir = Get-PclDirFromExe $exe }
+                [void]$list.Add((New-Object PSObject -Property @{ Id = $id; Name = [string]$gp.ProcessName; Exe = $exe; Dir = $dir }))
+            }
+        } catch { }
+    }
+    return $list
+}
+
+# 只挑出「数据目录在目标 PCL 列表里」的运行中进程；别的目录里开的 PCL 不影响这次安装。
+function Get-RunningPclFor([string[]]$pcls) {
+    $res = @()
+    $targets = @()
+    foreach ($t in @($pcls)) {
+        if ($t) { $targets += ([string]$t).TrimEnd('\').ToLower() }
+    }
+    if ($targets.Count -eq 0) { return $res }
+    foreach ($pr in @(Get-RunningPcl)) {
+        if (-not $pr.Dir) { continue }
+        if ($targets -contains ([string]$pr.Dir).TrimEnd('\').ToLower()) { $res += $pr }
+    }
+    return $res
+}
+
+# 关闭给定的 PCL 进程：先试着正常关窗，等 3 秒还没退再强制结束，最后确认进程真的没了。
+function Close-RunningPcl([object[]]$procs, [int]$WaitSec = 8) {
+    if (-not $procs -or $procs.Count -eq 0) { return '' }
+    foreach ($pr in $procs) {
+        try {
+            $gp = Get-Process -Id $pr.Id -ErrorAction SilentlyContinue
+            if ($gp) { [void]$gp.CloseMainWindow() }
+        } catch { }
+    }
+    $deadline = (Get-Date).AddSeconds(3)
+    while ((Get-Date) -lt $deadline) {
+        $left = @($procs | Where-Object { Get-Process -Id $_.Id -ErrorAction SilentlyContinue })
+        if ($left.Count -eq 0) { return '' }
+        Start-Sleep -Milliseconds 200
+    }
+    foreach ($pr in $procs) {
+        try { Stop-Process -Id $pr.Id -Force -ErrorAction Stop } catch { }
+    }
+    $deadline = (Get-Date).AddSeconds($WaitSec)
+    while ((Get-Date) -lt $deadline) {
+        $left = @($procs | Where-Object { Get-Process -Id $_.Id -ErrorAction SilentlyContinue })
+        if ($left.Count -eq 0) { return '' }
+        Start-Sleep -Milliseconds 200
+    }
+    $leftNames = @($procs | Where-Object { Get-Process -Id $_.Id -ErrorAction SilentlyContinue } | ForEach-Object { $_.Name } | Select-Object -Unique) -join '、'
+    return ('关不掉 PCL：' + $leftNames + ' 还在运行，请手动退出（包括右下角托盘）后再试')
+}
+
 function Find-PclDirs {
     $found = New-Object System.Collections.ArrayList
     $seen = @{}
@@ -297,7 +376,8 @@ function Find-PclDirs {
         (Join-Path ([Environment]::GetFolderPath('Desktop')) 'PCL2'),
         (Join-Path $env:APPDATA 'PCL'),
         (Join-Path $env:APPDATA 'PCLCE'),
-        (Join-Path $env:LOCALAPPDATA 'PCLCE')
+        (Join-Path $env:LOCALAPPDATA 'PCLCE'),
+        (Join-Path $env:USERPROFILE 'PCLCE')
     )
     $up = $script:Root
     for ($i = 0; $i -lt 3; $i++) {
@@ -499,10 +579,22 @@ function Install-AppFiles([string]$appDir) {
     return ''
 }
 
+function Test-GeneratedHomepage([string]$path) {
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return ('找不到生成的 PCL主页.xaml：' + $path) }
+    $txt = ''
+    try { $txt = [System.IO.File]::ReadAllText($path) } catch { return ('读不了 PCL主页.xaml：' + $_.Exception.Message) }
+    $i0 = $txt.IndexOf('统计卡片 开始')
+    $i1 = $txt.IndexOf('统计卡片 结束')
+    if ($i0 -lt 0 -or $i1 -le $i0) { return 'PCL主页.xaml 里没有统计卡片区块（刷新可能没成功）' }
+    $block = $txt.Substring($i0, $i1 - $i0)
+    if ($block -notmatch 'Title="总游戏时长"') { return 'PCL主页.xaml 的统计卡片是空的（刷新没有写入数据）' }
+    return ''
+}
+
 function Invoke-Refresh([string]$java, [string[]]$games, [string[]]$pcls, [string]$appDir = '') {
     if (-not $appDir) { $appDir = $script:Root }
     $jar = Join-Path $appDir 'refresh.jar'
-    if (-not (Test-Path -LiteralPath $jar)) { return '找不到 refresh.jar' }
+    if (-not (Test-Path -LiteralPath $jar)) { return @{ Code = -1; Text = '找不到 refresh.jar' } }
     $exe = $java -replace '(?i)javaw\.exe$', 'java.exe'
     if (-not (Test-Path -LiteralPath $exe)) { $exe = $java }
     $argLine = '-Dfile.encoding=UTF-8 -jar "' + $jar + '"'
@@ -520,10 +612,13 @@ function Invoke-Refresh([string]$java, [string[]]$games, [string[]]$pcls, [strin
         $p = [System.Diagnostics.Process]::Start($psi)
         $o = $p.StandardOutput.ReadToEnd()
         $e = $p.StandardError.ReadToEnd()
-        [void]$p.WaitForExit(120000)
-        return ($o + $e)
+        if (-not $p.WaitForExit(120000)) {
+            try { $p.Kill() } catch { }
+            return @{ Code = -1; Text = ($o + $e + "`r`n统计超时（超过 120 秒）") }
+        }
+        return @{ Code = [int]$p.ExitCode; Text = ($o + $e) }
     } catch {
-        return ('启动统计失败：' + $_.Exception.Message)
+        return @{ Code = -1; Text = ('启动统计失败：' + $_.Exception.Message) }
     }
 }
 
@@ -613,6 +708,17 @@ function Set-PclLocalHomepage([string]$pcl, [string]$backupDir) {
             Log ('⚠ ' + $errMsg)
             continue
         }
+        # 写完立刻回读，确认 UiCustomType 真的变成了 1（只读/被占用/被别的程序改回去都算失败）
+        $backOk = $false
+        try {
+            $after = [System.IO.File]::ReadAllText($ini)
+            if ($after -match '(?m)^\s*UiCustomType\s*:\s*1\s*$') { $backOk = $true }
+        } catch { }
+        if (-not $backOk) {
+            $errMsg = ('回读 ' + $leafName + ' 失败：UiCustomType 没有变成 1（文件可能只读或被占用）')
+            Log ('⚠ ' + $errMsg)
+            continue
+        }
         Log ('已把 PCL 主页来源切到「读取本地文件」（' + $newLine + '）：' + $ini)
         $changed++
     }
@@ -646,6 +752,14 @@ function Invoke-Install([string]$java, [string[]]$games, [string[]]$pcls, [strin
     }
     foreach ($pcl in $pcls) {
         if (-not (Test-PclDataDir $pcl)) { return '安装失败：PCL 数据目录里没有 Setup.ini（PCL2）或 config.v1.yml（PCL CE）：' + $pcl }
+    }
+
+    # PCL 开着时会把内存里的旧设置写回 Setup.ini / config.v1.yml，把安装器的修改冲掉，
+    # 所以真正写入前再确认一次目标 PCL 没在运行（UI 和 -Apply 会先把 PCL 关掉）
+    $runPclCheck = @(Get-RunningPclFor $pcls)
+    if ($runPclCheck.Count -gt 0) {
+        $rn = (@($runPclCheck | ForEach-Object { $_.Name } | Select-Object -Unique) -join '、')
+        return ('安装失败：PCL 正在运行（' + $rn + '）。请先退出 PCL（包括右下角托盘）再安装，否则它会把旧设置写回去。')
     }
 
     foreach ($game in $games) {
@@ -705,15 +819,21 @@ function Invoke-Install([string]$java, [string[]]$games, [string[]]$pcls, [strin
     $backupDir = Join-Path $appDir '备份'
     if ($script:OptReplace -and $pcls.Count -gt 0) {
         foreach ($pcl in $pcls) {
-            $custom = Join-Path $pcl 'Custom.xaml'
-            if (Test-Path -LiteralPath $custom) {
-                if (-not (Test-Path -LiteralPath $backupDir)) { [void](New-Item -ItemType Directory -Path $backupDir -Force) }
-                $leaf = Split-Path -Leaf $pcl
-                if (-not $leaf) { $leaf = 'PCL' }
+            $leaf = Split-Path -Leaf $pcl
+            if (-not $leaf) { $leaf = 'PCL' }
+            foreach ($customName in @('Custom.xaml', 'Custom.axaml')) {
+                $custom = Join-Path $pcl $customName
+                if (-not (Test-Path -LiteralPath $custom)) { continue }
+                $prefix = if ($customName -eq 'Custom.axaml') { 'CustomAxaml' } else { 'Custom' }
+                $ext = [System.IO.Path]::GetExtension($customName)
+                if (-not (Test-Path -LiteralPath $backupDir)) {
+                    try { [void](New-Item -ItemType Directory -Path $backupDir -Force -ErrorAction Stop) }
+                    catch { return ('安装失败：备份目录建不出来：' + $_.Exception.Message) }
+                }
                 # 内容跟已有备份一模一样就不再存一份（反复重装不会堆垃圾）
                 try {
                     $hash = (Get-FileHash -LiteralPath $custom -Algorithm SHA256).Hash
-                    $same = Get-ChildItem -LiteralPath $backupDir -Filter ('Custom_' + $leaf + '_*.xaml') -ErrorAction SilentlyContinue |
+                    $same = Get-ChildItem -LiteralPath $backupDir -Filter ($prefix + '_' + $leaf + '_*' + $ext) -ErrorAction SilentlyContinue |
                         Where-Object { (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash -eq $hash } |
                         Select-Object -First 1
                     if ($same) {
@@ -721,10 +841,14 @@ function Invoke-Install([string]$java, [string[]]$games, [string[]]$pcls, [strin
                         continue
                     }
                 } catch { }
-                $bak = Join-Path $backupDir ('Custom_' + $leaf + '_' + (Get-Date -Format 'yyyyMMdd_HHmmss') + '.xaml')
-                Copy-Item -LiteralPath $custom -Destination $bak -Force
+                $bak = Join-Path $backupDir ($prefix + '_' + $leaf + '_' + (Get-Date -Format 'yyyyMMdd_HHmmss') + $ext)
+                try {
+                    Copy-Item -LiteralPath $custom -Destination $bak -Force -ErrorAction Stop
+                } catch {
+                    return ('安装失败：备份原主页失败（' + $custom + '）：' + $_.Exception.Message)
+                }
                 Log ('已备份原主页 → ' + $bak)
-                [void]$result.Add('原主页已备份（' + $leaf + '）')
+                [void]$result.Add('原主页已备份（' + $leaf + ' / ' + $customName + '）')
             }
         }
     }
@@ -737,43 +861,67 @@ function Invoke-Install([string]$java, [string[]]$games, [string[]]$pcls, [strin
         # 免得它直接覆盖原主页（config.ini 里 replaceHome=0 也会让 Refresh 跳过同步）
         $refreshPcls = @()
         if ($script:OptReplace) { $refreshPcls = $pcls }
-        $out = Invoke-Refresh $java $games $refreshPcls $appDir
-        foreach ($l in ($out -split "`r?`n")) { if ($l.Trim()) { Log ('  ' + $l.Trim()) } }
+        $rr = Invoke-Refresh $java $games $refreshPcls $appDir
+        $refreshCode = [int]$rr.Code
+        $refreshText = [string]$rr.Text
+        foreach ($l in ($refreshText -split "`r?`n")) { if ($l.Trim()) { Log ('  ' + $l.Trim()) } }
+        if ($refreshCode -ne 0) {
+            $tail = @($refreshText -split "`r?`n" | Where-Object { $_.Trim() } | Select-Object -Last 3) -join '；'
+            if (-not $tail) { $tail = '没有输出' }
+            return ('安装失败：统计程序出错（退出码 ' + $refreshCode + '）：' + $tail)
+        }
     }
 
     if ($script:OptReplace) {
         if ($pcls.Count -eq 0) {
-            Log '⚠ 没指定 PCL 目录，跳过替换主页'
-            [void]$result.Add('未接入 PCL（没找到 PCL 目录）')
-        } else {
-            $src = Join-Path $dataDir 'PCL主页.xaml'
-            if (Test-Path -LiteralPath $src) {
-                foreach ($pcl in $pcls) {
-                    $dst = Join-Path $pcl 'Custom.xaml'
-                    Copy-Item -LiteralPath $src -Destination $dst -Force
-                    Log ('主页已写入 ' + $dst)
+            return '安装失败：没有 PCL 目录，无法写入主页'
+        }
+        $src = Join-Path $dataDir 'PCL主页.xaml'
+        $bad = Test-GeneratedHomepage $src
+        if ($bad) { return ('安装失败：' + $bad) }
+        $srcText = ''
+        try { $srcText = [System.IO.File]::ReadAllText($src) } catch { return ('安装失败：读不了生成的主页：' + $_.Exception.Message) }
+        $written = 0
+        foreach ($pcl in $pcls) {
+            # PCL CE 目录里已有 Custom.axaml 时，CE 只读 axaml，所以两个都写
+            $targets = @((Join-Path $pcl 'Custom.xaml'))
+            $axaml = Join-Path $pcl 'Custom.axaml'
+            if (Test-Path -LiteralPath $axaml) { $targets += $axaml }
+            foreach ($dst in $targets) {
+                try {
+                    Copy-Item -LiteralPath $src -Destination $dst -Force -ErrorAction Stop
+                    $now = [System.IO.File]::ReadAllText($dst)
+                    if ($now -ne $srcText) { throw '写入后内容和生成的不一致' }
+                } catch {
+                    return ('安装失败：主页写入失败（' + $dst + '）：' + $_.Exception.Message)
                 }
-                [void]$result.Add(('' + $pcls.Count + ' 个 PCL 的主页已替换'))
-            } else {
-                Log '⚠ 还没有生成 PCL主页.xaml，跳过替换'
+                $written++
+                Log ('主页已写入 ' + $dst)
             }
         }
+        [void]$result.Add(('' + $pcls.Count + ' 个 PCL 的主页已替换（' + $written + ' 个文件）'))
     }
 
     if ($script:OptAutoSwitch) {
         if ($pcls.Count -eq 0) {
-            Log '⚠ 没指定 PCL 目录，跳过自动切换主页来源'
+            return '安装失败：没有 PCL 目录，无法切换主页来源'
         } else {
             $switched = 0
+            $switchErrs = @()
             foreach ($pcl in $pcls) {
                 $err = Set-PclLocalHomepage $pcl $backupDir
                 if ($err -eq 'UNCHANGED') { continue }
-                if ($err) { Log ('⚠ ' + $err); [void]$result.Add('自动切换主页来源失败（' + (Split-Path -Leaf $pcl) + '）') }
-                else { $switched++ }
+                if ($err) {
+                    Log ('⚠ ' + $err)
+                    $switchErrs += ((Split-Path -Leaf $pcl) + '：' + $err)
+                } else { $switched++ }
+            }
+            if ($switchErrs.Count -gt 0) {
+                return ('安装失败：自动切换主页来源失败（' + ($switchErrs -join '；') + '）')
             }
             if ($switched -gt 0) {
-                Log '提示：如果 PCL 正开着，请关掉再打开，设置才会生效'
-                [void]$result.Add(('' + $switched + ' 个 PCL 的主页来源已切到本地文件（重开 PCL 生效）'))
+                Log 'PCL 已关闭的前提下，重新打开 PCL 就会生效'
+                [void]$result.Add(('' + $switched + ' 个 PCL 的主页来源已切到本地文件'))
             }
         }
     }
@@ -1415,6 +1563,26 @@ function Show-Ui {
         }
         $data = $tbData.Text.Trim()
 
+        # 检测目标 PCL 是否正开着：开着时 PCL 会把旧设置写回去，装完会看不到变化
+        $runPcl = @(Get-RunningPclFor $pcls)
+        if ($runPcl.Count -gt 0) {
+            $rn = (@($runPcl | ForEach-Object { $_.Name } | Select-Object -Unique) -join '、')
+            $ans = [System.Windows.Forms.MessageBox]::Show(
+                ('检测到 PCL 正在运行（' + $rn + '）。' + "`r`n`r`n" +
+                 'PCL 开着时会缓存旧设置，安装器改的主页来源可能被它写回去，装完就看不到变化。' + "`r`n`r`n" +
+                 '点「是」：现在关闭 PCL 并继续安装（正在下载或没保存的设置可能中断）' + "`r`n" +
+                 '点「否」：先不装，我自己退出 PCL（包括右下角托盘）再来'),
+                'PCL 正在运行', 'YesNo', 'Warning')
+            if ($ans -ne [System.Windows.Forms.DialogResult]::Yes) { return }
+            $form.Cursor = [System.Windows.Forms.Cursors]::WaitCursor
+            $closeErr = Close-RunningPcl $runPcl
+            $form.Cursor = [System.Windows.Forms.Cursors]::Default
+            if ($closeErr) {
+                [void][System.Windows.Forms.MessageBox]::Show($closeErr, '关不掉 PCL', 'OK', 'Warning')
+                return
+            }
+        }
+
         $script:OptReplace = $cbReplace.Checked
         $script:OptRun = $cbRun.Checked
         $script:OptAutoSwitch = $cbAuto.Checked
@@ -1450,7 +1618,7 @@ function Show-Ui {
             if ($msg) { $logBox.AppendText("`r`n" + $msg + "`r`n") }
             $lblInstallTitle.Text = '安装完成！'
             $lblInstallTitle.ForeColor = $C.Ok
-            $lblInstallSub.Text = '现在打开 PCL，主页上就能看到统计卡片了。如果 PCL 现在还开着，请关掉再重新打开一次才能看到。'
+            $lblInstallSub.Text = '现在打开 PCL，主页上就能看到统计卡片了。'
             $lblInstallSub.ForeColor = $C.Sub
             $btnOpenDir.Visible = $true
             $btnNext.Enabled = $true
@@ -1541,6 +1709,17 @@ if ($Apply) {
     if ($pcls.Count -eq 0) {
         Write-Host '没有找到 PCL 目录：本工具必须配合 PCL2 使用。请用图形界面安装，或用 -PclDir 指定 PCL 文件夹。'
         exit 1
+    }
+
+    $runPcl = @(Get-RunningPclFor $pcls)
+    if ($runPcl.Count -gt 0) {
+        $rn = (@($runPcl | ForEach-Object { $_.Name } | Select-Object -Unique) -join '、')
+        Write-Host ('检测到 PCL 正在运行（' + $rn + '），正在关闭…')
+        $closeErr = Close-RunningPcl $runPcl
+        if ($closeErr) {
+            Write-Host ('安装失败：' + $closeErr)
+            exit 1
+        }
     }
 
     $msg = Invoke-Install $j $games $pcls $DataDir
