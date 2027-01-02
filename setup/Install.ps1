@@ -1092,7 +1092,7 @@ function Show-Ui {
 
     # ---------- 第 1 页：找到 PCL2 ----------
     $p1.Controls.Add((New-Lbl '先确认你的 PCL' 32 10 696 32 $f16b $C.Text))
-    $p1.Controls.Add((New-Lbl '请点「选择 PCL 程序…」选 PCL 的 exe，或点「自动识别（不完善）」；支持 PCL2 / PCL CE，列表会标出类型。' 32 44 708 22 $f10 $C.Sub))
+    $p1.Controls.Add((New-Lbl '点「选择 PCL 程序…」选 PCL 的 exe 或快捷方式，或点「自动识别（不完善）」；PCL2 / PCL CE 都支持。' 32 44 708 22 $f10 $C.Sub))
 
     $lblPclState = New-Lbl '' 32 74 700 24 $f10 $C.Text
     $p1.Controls.Add($lblPclState)
@@ -1121,7 +1121,7 @@ function Show-Ui {
     $btnPclDel.Location = New-Object System.Drawing.Point(224, 272)
     $p1.Controls.Add($btnPclDel)
 
-    $p1.Controls.Add((New-Lbl "不知道 exe 在哪？右键桌面上的 PCL 快捷方式 →「打开文件所在的位置」选里面的 PCL 程序。`r`n也可先打开一次 PCL 再点框下面的「自动识别（不完善）」；手动选好的不会被自动识别清掉。" 32 310 708 38 $f9 $C.Muted))
+    $p1.Controls.Add((New-Lbl "不知道 exe 在哪？直接选桌面上的 PCL 快捷方式，或右键它 →「打开文件所在的位置」选里面的 PCL 程序。`r`n也可先打开一次 PCL 再点框下面的「自动识别（不完善）」；手动选好的不会被自动识别清掉。" 32 310 708 38 $f9 $C.Muted))
 
     # ---------- 第 2 页：选游戏目录 ----------
     $p2.Controls.Add((New-Lbl '选择 Minecraft 游戏目录' 32 10 696 32 $f16b $C.Text))
@@ -1423,12 +1423,34 @@ function Show-Ui {
 
     $btnPclAdd.Add_Click({
         $dlg = New-Object System.Windows.Forms.OpenFileDialog
-        $dlg.Title = '选择 PCL 程序（如 Plain Craft Launcher 2.exe）'
-        $dlg.Filter = 'PCL 程序 (*.exe)|*.exe|所有文件 (*.*)|*.*'
+        $dlg.Title = '选择 PCL 程序或快捷方式（如 Plain Craft Launcher 2.exe）'
+        $dlg.Filter = 'PCL 程序或快捷方式 (*.exe;*.lnk)|*.exe;*.lnk|PCL 程序 (*.exe)|*.exe|快捷方式 (*.lnk)|*.lnk|所有文件 (*.*)|*.*'
         if ($dlg.ShowDialog() -ne 'OK') { return }
-        $exe = $dlg.FileName
+        $pick = $dlg.FileName
+        $linkName = Split-Path -Leaf $pick
+        $fromLink = $false
+        if ($pick -match '(?i)\.lnk$') {
+            $fromLink = $true
+            $target = ''
+            try {
+                $ws = New-Object -ComObject WScript.Shell
+                $target = [string]$ws.CreateShortcut($pick).TargetPath
+            } catch { $target = '' }
+            if (-not $target) {
+                $lblPclState.Text = '✗ 读不出这个快捷方式指向的程序，请右键快捷方式 →「打开文件所在的位置」，选里面的 PCL 程序。'
+                $lblPclState.ForeColor = $C.Err
+                return
+            }
+            if (-not (Test-Path -LiteralPath $target)) {
+                $lblPclState.Text = '✗ 快捷方式指向的程序不存在（可能已被移动或删除）：' + $target
+                $lblPclState.ForeColor = $C.Err
+                return
+            }
+            $pick = $target
+        }
+        $exe = $pick
         if (-not $exe -or -not (Test-Path -LiteralPath $exe)) {
-            $lblPclState.Text = '✗ 找不到这个程序，请重新选择 PCL 的 exe。'
+            $lblPclState.Text = '✗ 找不到这个程序，请重新选择 PCL 的 exe 或它的快捷方式。'
             $lblPclState.ForeColor = $C.Err
             return
         }
@@ -1462,7 +1484,9 @@ function Show-Ui {
             [void]$lstPcl.Items.Add($text, $true)
         }
         $exeLeaf = Split-Path -Leaf $exe
-        $lblPclState.Text = '✓ 已从 ' + $exeLeaf + ' 加入：' + $p + '（' + $kind + '，勾选 ' + $lstPcl.CheckedItems.Count + ' 个）'
+        $src = $exeLeaf
+        if ($fromLink) { $src = '快捷方式「' + $linkName + '」→ ' + $exeLeaf }
+        $lblPclState.Text = '✓ 已从 ' + $src + ' 加入：' + $p + '（' + $kind + '，勾选 ' + $lstPcl.CheckedItems.Count + ' 个）'
         $lblPclState.ForeColor = $C.Ok
         $pclPaths = @()
         foreach ($t in $lstPcl.CheckedItems) {
