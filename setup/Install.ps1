@@ -381,8 +381,7 @@ function Find-PclDirs {
         (Join-Path ([Environment]::GetFolderPath('Desktop')) 'PCL'),
         (Join-Path ([Environment]::GetFolderPath('Desktop')) 'PCL2'),
         (Join-Path $env:APPDATA 'PCL'),
-        (Join-Path $env:APPDATA 'PCLCE'),
-        (Join-Path $env:LOCALAPPDATA 'PCLCE'),
+        # 不再猜 %APPDATA%\PCLCE / %LOCALAPPDATA%\PCLCE：按 PCL CE 源码那两个是共享数据/缓存目录，不是数据目录
         (Join-Path $env:USERPROFILE 'PCLCE')
     )
     $up = $script:Root
@@ -745,13 +744,17 @@ function Set-PclLocalHomepage([string]$pcl, [string]$backupDir) {
                 if (-not (Test-Path -LiteralPath $backupDir)) { [void](New-Item -ItemType Directory -Path $backupDir -Force) }
                 $leaf = Split-Path -Leaf $pcl
                 if (-not $leaf) { $leaf = 'PCL' }
-                if ($isYml) {
-                    $bak = Join-Path $backupDir ('Config_' + $leaf + '_' + (Get-Date -Format 'yyyyMMdd_HHmmss') + '.yml')
+                if ($isYml) { $bPrefix = 'Config'; $bExt = '.yml' } else { $bPrefix = 'Setup'; $bExt = '.ini' }
+                # 以前备份过就不再存（保住第一次装之前的原件，反复重装不累积）
+                $old = Get-ChildItem -LiteralPath $backupDir -Filter ($bPrefix + '_' + $leaf + '_*' + $bExt) -ErrorAction SilentlyContinue |
+                    Sort-Object Name | Select-Object -First 1
+                if ($old) {
+                    Log ('已有 ' + $leafName + ' 备份，跳过 → 备份\' + $old.Name)
                 } else {
-                    $bak = Join-Path $backupDir ('Setup_' + $leaf + '_' + (Get-Date -Format 'yyyyMMdd_HHmmss') + '.ini')
+                    $bak = Join-Path $backupDir ($bPrefix + '_' + $leaf + '_' + (Get-Date -Format 'yyyyMMdd_HHmmss') + $bExt)
+                    Copy-Item -LiteralPath $ini -Destination $bak -Force
+                    Log ('已备份 ' + $leafName + ' → ' + $bak)
                 }
-                Copy-Item -LiteralPath $ini -Destination $bak -Force
-                Log ('已备份 ' + $leafName + ' → ' + $bak)
             } catch { Log ('⚠ 备份 ' + $leafName + ' 失败：' + $_.Exception.Message) }
         }
         try {
@@ -884,17 +887,14 @@ function Invoke-Install([string]$java, [string[]]$games, [string[]]$pcls, [strin
                     try { [void](New-Item -ItemType Directory -Path $backupDir -Force -ErrorAction Stop) }
                     catch { return ('安装失败：备份目录建不出来：' + $_.Exception.Message) }
                 }
-                # 内容跟已有备份一模一样就不再存一份（反复重装不会堆垃圾）
-                try {
-                    $hash = (Get-FileHash -LiteralPath $custom -Algorithm SHA256).Hash
-                    $same = Get-ChildItem -LiteralPath $backupDir -Filter ($prefix + '_' + $leaf + '_*' + $ext) -ErrorAction SilentlyContinue |
-                        Where-Object { (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash -eq $hash } |
-                        Select-Object -First 1
-                    if ($same) {
-                        Log ('原主页和已有备份一致，跳过 → 备份\' + $same.Name)
-                        continue
-                    }
-                } catch { }
+                # 该 PCL 的这一类文件只要以前备份过就不再存（与 AGENT_INSTALL.md 一致）：
+                # 保住第一次装之前的原件；反复重装不会累积「改造后的版本」垃圾
+                $old = Get-ChildItem -LiteralPath $backupDir -Filter ($prefix + '_' + $leaf + '_*' + $ext) -ErrorAction SilentlyContinue |
+                    Sort-Object Name | Select-Object -First 1
+                if ($old) {
+                    Log ('已有原主页备份，跳过 → 备份\' + $old.Name)
+                    continue
+                }
                 $bak = Join-Path $backupDir ($prefix + '_' + $leaf + '_' + (Get-Date -Format 'yyyyMMdd_HHmmss') + $ext)
                 try {
                     Copy-Item -LiteralPath $custom -Destination $bak -Force -ErrorAction Stop
@@ -1382,9 +1382,12 @@ function Show-Ui {
             $lblPclState.ForeColor = $C.Sub
         }
 
-        # 当前列表里勾上的 PCL（用来就近找游戏目录、算默认安装位置）
+        # 只认列表里**勾上**的 PCL（用来就近找游戏目录、算默认安装位置）；
+        # 没勾的（含默认不勾的「可能误判」条目）不参与推断
         $selPclPaths = @()
-        foreach ($t in $script:PclTextToPath.Keys) { $selPclPaths += [string]$script:PclTextToPath[$t] }
+        foreach ($t in $lstPcl.CheckedItems) {
+            if ($script:PclTextToPath.ContainsKey([string]$t)) { $selPclPaths += [string]$script:PclTextToPath[[string]$t] }
+        }
 
         if ($selPclPaths.Count -gt 0) { $gameDirs = @(Find-GameDirs -PclDirs $selPclPaths) }
         else { $gameDirs = @(Find-GameDirs) }
@@ -1433,10 +1436,17 @@ function Show-Ui {
         $n = $script:WizStep
         if ($n -eq 0) {
             if ($lstPcl.CheckedItems.Count -eq 0) {
-                $lblPclState.Text = '✗ 必须先选择并勾选一个 PCL（PCL2 或 PCL CE）才能继续。请点「选择 PCL 程序…」选它的 exe，或点「自动识别（不完善）」。'
+                if ($lstPcl.Items.Count -gt 0) {
+                    # 列表里已经有（自动识别出来的）条目：让用户去勾，而不是再点一次自动识别（那样不会有新结果）
+                    $lblPclState.Text = '✗ 请先勾选列表中已识别的 PCL（标了「可能误判」的确认是 PCL 后再勾选）；都不是就点「选择 PCL 程序…」手动选它的 exe。'
+                } else {
+                    $lblPclState.Text = '✗ 必须先选择并勾选一个 PCL（PCL2 或 PCL CE）才能继续。请点「选择 PCL 程序…」选它的 exe，或点「自动识别（不完善）」。'
+                }
                 $lblPclState.ForeColor = $C.Err
                 return
             }
+            # 进第二步前按「已勾选」的 PCL 重算一次游戏目录和默认安装位置（用户可能刚勾上「可能误判」的条目）
+            & $detectCore
             & $goStep 1
         } elseif ($n -eq 1) {
             if ($lstGame.CheckedItems.Count -eq 0) {
