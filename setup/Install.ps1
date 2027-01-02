@@ -1092,14 +1092,15 @@ function Show-Ui {
 
     # ---------- 第 1 页：找到 PCL2 ----------
     $p1.Controls.Add((New-Lbl '先确认你的 PCL' 32 10 696 32 $f16b $C.Text))
-    $p1.Controls.Add((New-Lbl '先找到 PCL：原版 PCL2 和社区版 PCL CE 都支持，列表会标出类型；请点右边「选择 PCL 程序…」选它的 exe（如 Plain Craft Launcher 2.exe），或点「自动识别」。' 32 44 700 22 $f10 $C.Sub))
+    $p1.Controls.Add((New-Lbl '请点「选择 PCL 程序…」选 PCL 的 exe，或点「自动识别（不完善）」；支持 PCL2 / PCL CE，列表会标出类型。' 32 44 708 22 $f10 $C.Sub))
 
     $lblPclState = New-Lbl '' 32 74 700 24 $f10 $C.Text
     $p1.Controls.Add($lblPclState)
 
     $lstPcl = New-Object System.Windows.Forms.CheckedListBox
-    $lstPcl.Location = New-Object System.Drawing.Point(32, 168)
-    $lstPcl.Size = New-Object System.Drawing.Size(696, 126)
+    # 第 1 页布局：说明 + 状态 → 整行大按钮「选择 PCL 程序…」→ 列表框 → 框下面一行小按钮（自动识别 / 移除选中）→ 底部说明
+    $lstPcl.Location = New-Object System.Drawing.Point(32, 166)
+    $lstPcl.Size = New-Object System.Drawing.Size(696, 100)
     $lstPcl.Font = $f10
     $lstPcl.CheckOnClick = $true
     $lstPcl.IntegralHeight = $false
@@ -1107,21 +1108,20 @@ function Show-Ui {
     $lstPcl.HorizontalScrollbar = $true
     $p1.Controls.Add($lstPcl)
 
-    # 主操作：顶部一个 16pt 的大按钮；其余小按钮靠右放到一边，列表整体在下面
-    $btnPclAdd = New-Btn '选择 PCL 程序…' 430 56 'primary'
+    $btnPclAdd = New-Btn '选择 PCL 程序…' 696 56 'primary'
     $btnPclAdd.Font = $f16b
     $btnPclAdd.Location = New-Object System.Drawing.Point(32, 102)
     $p1.Controls.Add($btnPclAdd)
-    $btnPclAuto = New-Btn '自动识别' 120 32 'ghost'
+    $btnPclAuto = New-Btn '自动识别（不完善）' 180 32 'ghost'
     $btnPclAuto.Font = $f9
-    $btnPclAuto.Location = New-Object System.Drawing.Point(478, 114)
+    $btnPclAuto.Location = New-Object System.Drawing.Point(32, 272)
     $p1.Controls.Add($btnPclAuto)
-    $btnPclDel = New-Btn '移除选中' 120 32 'ghost'
+    $btnPclDel = New-Btn '移除选中' 100 32 'ghost'
     $btnPclDel.Font = $f9
-    $btnPclDel.Location = New-Object System.Drawing.Point(608, 114)
+    $btnPclDel.Location = New-Object System.Drawing.Point(224, 272)
     $p1.Controls.Add($btnPclDel)
 
-    $p1.Controls.Add((New-Lbl "不知道 PCL 的 exe 在哪？右键桌面上的 PCL 快捷方式 →「打开文件所在的位置」，选里面的 PCL 程序（如 Plain Craft Launcher 2.exe 或 PCL CE 的 exe），数据目录会自动识别。`r`n也可以先打开一次 PCL，再点右边的「自动识别」；手动选好的 PCL 会保留在列表里，不会被自动识别清掉。" 32 300 708 44 $f9 $C.Muted))
+    $p1.Controls.Add((New-Lbl "不知道 exe 在哪？右键桌面上的 PCL 快捷方式 →「打开文件所在的位置」选里面的 PCL 程序。`r`n也可先打开一次 PCL 再点框下面的「自动识别（不完善）」；手动选好的不会被自动识别清掉。" 32 310 708 38 $f9 $C.Muted))
 
     # ---------- 第 2 页：选游戏目录 ----------
     $p2.Controls.Add((New-Lbl '选择 Minecraft 游戏目录' 32 10 696 32 $f16b $C.Text))
@@ -1282,7 +1282,7 @@ function Show-Ui {
         param([switch]$WithPcl)
         if (-not $script:PclTextToPath) { $script:PclTextToPath = @{} }
 
-        # 默认不自动识别 PCL：只有点「自动识别」按钮（-WithPcl）才去找，找到的追加进列表并勾上
+        # 默认不自动识别 PCL：只有点「自动识别（不完善）」按钮（-WithPcl）才去找，找到的追加进列表并勾上
         if ($WithPcl) {
             $foundPcl = @(Find-PclDirs)
             $added = 0
@@ -1309,11 +1309,11 @@ function Show-Ui {
                 }
                 $lblPclState.ForeColor = $C.Ok
             } else {
-                $lblPclState.Text = '没有自动识别到 PCL（PCL2 / PCL CE）。请点「选择 PCL 程序…」手动选它的 exe，或先打开一次 PCL 再点「自动识别」。'
+                $lblPclState.Text = '没有自动识别到 PCL（PCL2 / PCL CE）。请点「选择 PCL 程序…」手动选它的 exe，或先打开一次 PCL 再点「自动识别（不完善）」。'
                 $lblPclState.ForeColor = $C.Err
             }
         } elseif ($lstPcl.Items.Count -eq 0) {
-            $lblPclState.Text = '还没有选择 PCL：请点「选择 PCL 程序…」选 PCL 的 exe，或点「自动识别」让程序帮你找。'
+            $lblPclState.Text = '还没有选择 PCL：请点「选择 PCL 程序…」选 PCL 的 exe，或点「自动识别（不完善）」让程序帮你找。'
             $lblPclState.ForeColor = $C.Sub
         }
 
@@ -1368,7 +1368,7 @@ function Show-Ui {
         $n = $script:WizStep
         if ($n -eq 0) {
             if ($lstPcl.CheckedItems.Count -eq 0) {
-                $lblPclState.Text = '✗ 必须先选择并勾选一个 PCL（PCL2 或 PCL CE）才能继续。请点「选择 PCL 程序…」选它的 exe，或点「自动识别」。'
+                $lblPclState.Text = '✗ 必须先选择并勾选一个 PCL（PCL2 或 PCL CE）才能继续。请点「选择 PCL 程序…」选它的 exe，或点「自动识别（不完善）」。'
                 $lblPclState.ForeColor = $C.Err
                 return
             }
@@ -1447,7 +1447,7 @@ function Show-Ui {
             }
         }
         if (-not $p) {
-            $lblPclState.Text = '✗ 在这个程序附近找不到 PCL 数据目录（Setup.ini 或 config.v1.yml）。请确认选的是 PCL 程序本体（如 Plain Craft Launcher 2.exe），或改用「自动识别」。'
+            $lblPclState.Text = '✗ 在这个程序附近找不到 PCL 数据目录（Setup.ini 或 config.v1.yml）。请确认选的是 PCL 程序本体（如 Plain Craft Launcher 2.exe），或改用「自动识别（不完善）」。'
             $lblPclState.ForeColor = $C.Err
             return
         }
