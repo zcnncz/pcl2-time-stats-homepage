@@ -733,7 +733,11 @@ function Invoke-Install([string]$java, [string[]]$games, [string[]]$pcls, [strin
 
     if ($script:OptRun -or $script:OptReplace) {
         Log '正在统计（第一次要解析全部日志，稍等几秒）…'
-        $out = Invoke-Refresh $java $games $pcls $appDir
+        # 没勾「把统计写进 PCL 主页」时不把 PCL 目录交给统计程序，
+        # 免得它直接覆盖原主页（config.ini 里 replaceHome=0 也会让 Refresh 跳过同步）
+        $refreshPcls = @()
+        if ($script:OptReplace) { $refreshPcls = $pcls }
+        $out = Invoke-Refresh $java $games $refreshPcls $appDir
         foreach ($l in ($out -split "`r?`n")) { if ($l.Trim()) { Log ('  ' + $l.Trim()) } }
     }
 

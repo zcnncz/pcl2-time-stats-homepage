@@ -102,7 +102,12 @@ public class Refresh {
 
             // 找不到 PCL 也能跑：只更新面板，不碰主页（没有 PCL 的人照样能看统计）
             PCL_CUSTOMS = pclCustomPaths();
-            if (PCL_CUSTOMS.isEmpty()) {
+            // 安装时没勾「把统计写进 PCL 主页」会在 config.ini 记 replaceHome=0：即使扫到了 PCL 也只生成面板，
+            // 不动 PCL 的 Custom.xaml（那时安装器也不会备份原主页）
+            if ("0".equals(configValue("replaceHome"))) {
+                PCL_CUSTOMS = new ArrayList<>();
+                log("· 安装时选了不写进 PCL 主页（replaceHome=0），本次只生成面板，不动主页");
+            } else if (PCL_CUSTOMS.isEmpty()) {
                 log("· 没找到 PCL 的主页文件，本次只生成面板，不动主页");
             }
 
@@ -1134,8 +1139,8 @@ public class Refresh {
                 + esc("更新于 " + pad(st.updated.getHour()) + ":" + pad(st.updated.getMinute())) + "\" />");
         L.add("        <Grid Margin=\"0,10,0,0\">");
         L.add("            <Grid.ColumnDefinitions><ColumnDefinition Width=\"*\" /><ColumnDefinition Width=\"*\" /><ColumnDefinition Width=\"*\" /></Grid.ColumnDefinitions>");
-        L.add("            <local:MyButton Grid.Column=\"0\" Height=\"34\" Margin=\"0,0,4,0\" Text=\"更新统计\" EventType=\"打开文件\" EventData=\"wscript.exe|"
-                + esc(DIR.resolve("refresh.vbs").toString()) + "\" ToolTip=\"扫描存档与会话日志，重算全部数字（静默，约 1 秒）\" />");
+        L.add("            <local:MyButton Grid.Column=\"0\" Height=\"34\" Margin=\"0,0,4,0\" Text=\"更新统计\" EventType=\"打开文件\" EventData=\""
+                + esc("wscript.exe|\"" + DIR.resolve("refresh.vbs") + "\"") + "\" ToolTip=\"扫描存档与会话日志，重算全部数字（静默，约 1 秒）\" />");
         L.add("            <local:MyButton Grid.Column=\"1\" Height=\"34\" Margin=\"4,0,4,0\" Text=\"刷新主页\" EventType=\"刷新主页\" EventData=\"\" ToolTip=\"统计算完后点这个，让 PCL 重新读取数字\" />");
         // 完整面板用默认浏览器打开：PCL CE 的「打开文件」不会走 shell 关联（直接 Process.Start 文件会报 193 不是可执行程序），
         // 改成「explorer.exe|"文件"」的「程序|参数」写法，由 explorer 走默认程序打开 html，原版 PCL2 和 CE 都能用
